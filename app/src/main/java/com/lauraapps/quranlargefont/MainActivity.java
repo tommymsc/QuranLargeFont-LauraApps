@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
         size=Math.max(24,Math.min(64,prefs.getInt("size",36)));
         surah=prefs.getInt("sura",1); ayah=prefs.getInt("aya",1);
         readingOffset=Math.min(0,prefs.getInt("readingOffset",0));
-        if(b!=null){surah=b.getInt("sura",surah);ayah=b.getInt("aya",ayah);readingOffset=Math.min(0,b.getInt("readingOffset",readingOffset));}
+        if(b!=null){activeJuz=b.getInt("activeJuz",-1);surah=b.getInt("sura",surah);ayah=b.getInt("aya",ayah);readingOffset=Math.min(0,b.getInt("readingOffset",readingOffset));}
         try{load();loaded=true;if(b!=null && "reader".equals(b.getString("screen")))reader(surah,ayah,readingOffset);else home();}
         catch(Exception e){base();block(label(tr("Verified Quran data could not be loaded. Please reinstall a verified build.","تعذر تحميل نص القرآن الموثق. يرجى تثبيت نسخة موثقة."),20,fg));}
     }
@@ -160,26 +160,29 @@ public class MainActivity extends Activity {
     void reader(int s,int a){reader(s,a,0);}
     void reader(int s,int a,int offset){
         if(!loaded||s<1||s>114||a<1||a>verses.get(s-1).size())return;
+        if(activeJuz>=0&&(ordinal(s,a)<juzStart(activeJuz)||ordinal(s,a)>=juzStart(activeJuz+1)))return;
         surah=s;ayah=a;readingOffset=Math.min(0,offset);screen="reader";restoringReading=true;final int generation=++readerGeneration;save();base();header(name(s),true);
         LinearLayout controls=horizontal();TextView smaller=button("A−",()->changeSize(-4));smaller.setContentDescription(tr("Decrease text size","تصغير الخط"));weighted(controls,smaller);
         TextView larger=button("A+",()->changeSize(4));larger.setContentDescription(tr("Increase text size","تكبير الخط"));weighted(controls,larger);weighted(controls,button(tr("Go to","انتقال"),this::jump));block(controls);
         readingStatus=label(tr("Verse ","الآية ")+num(a)+" / "+num(verses.get(s-1).size()),14,muted);block(readingStatus);
         dailyStatus=label("",13,accent);updateDailyStatus();block(dailyStatus);
-        if(activeJuz>=0)block(primary(tr("Reading Juz ","قراءة الجزء ")+num(activeJuz+1)+" · "+tr("Finish","إتمام"),()->confirmJuz(activeJuz)));
+        if(activeJuz>=0)block(label(tr("Reading Juz ","قراءة الجزء ")+num(activeJuz+1)+" / "+num(30),14,accent));
         list=makeList();
         final ListView readingList=list;
+        final int firstVerse=activeJuz>=0?Math.max(1,juzStart(activeJuz)-ordinal(s,1)+1):1;
+        final int lastVerse=activeJuz>=0?Math.min(verses.get(s-1).size(),juzStart(activeJuz+1)-ordinal(s,1)):verses.get(s-1).size();
         // Allow even the final verse to be placed at the top without ListView backfilling earlier verses.
         View tail=new View(this);
         tail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tail.setLayoutParams(new AbsListView.LayoutParams(-1,Math.max(dp(1),getResources().getDisplayMetrics().heightPixels)));
         readingList.addFooterView(tail,null,false);
-        readingList.setAdapter(new Items(){public int getCount(){return verses.get(s-1).size();}public View getView(int i,View old,ViewGroup g){
-            int av=i+1;LinearLayout box=vertical();box.setPadding(dp(14),dp(12),dp(14),dp(14));box.setBackground(outlined(card,border(),20));
+        readingList.setAdapter(new Items(){public int getCount(){return lastVerse-firstVerse+1;}public View getView(int i,View old,ViewGroup g){
+            int av=firstVerse+i;LinearLayout box=vertical();box.setPadding(dp(14),dp(12),dp(14),dp(14));box.setBackground(outlined(card,border(),20));
             LinearLayout top=horizontal();top.addView(label(tr("Verse ","الآية ")+num(av),14,muted),new LinearLayout.LayoutParams(0,-2,1));
             TextView mark=button(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"),()->{});
             mark.setOnClickListener(v->{if(toggle(s,av)){mark.setText(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"));}});
             top.addView(mark);box.addView(top);
-            TextView text=label(verses.get(s-1).get(i),size,fg);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
+            TextView text=label(verses.get(s-1).get(av-1),size,fg);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
             text.setIncludeFontPadding(true);text.setLineSpacing(dp(10),1.35f);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
             TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"),()->{});
             read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"));updateDailyStatus();}});box.addView(read);
@@ -201,10 +204,10 @@ public class MainActivity extends Activity {
                 readingList.getViewTreeObserver().removeOnGlobalLayoutListener(this);
                 if(generation!=readerGeneration||readingList!=list)return;
                 tail.getLayoutParams().height=Math.max(dp(1),readingList.getHeight()-dp(48));tail.requestLayout();
-                readingList.setSelectionFromTop(a-1,requestedOffset);
+                readingList.setSelectionFromTop(a-firstVerse,requestedOffset);
                 readingList.post(()->{
                     if(generation!=readerGeneration||readingList!=list)return;
-                    readingList.setSelectionFromTop(a-1,requestedOffset);
+                    readingList.setSelectionFromTop(a-firstVerse,requestedOffset);
                     readingList.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener(){
                         public void onGlobalLayout(){
                             readingList.getViewTreeObserver().removeOnGlobalLayoutListener(this);
@@ -216,19 +219,28 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        LinearLayout foot=horizontal();if(s>1)weighted(foot,button(tr("Previous surah","السورة السابقة"),()->reader(s-1,1)));if(s<114)weighted(foot,button(tr("Next surah","السورة التالية"),()->reader(s+1,1)));block(foot);
+        LinearLayout foot=horizontal();
+        if(activeJuz>=0){
+            final int j=activeJuz;boolean hasNext=ordinal(s,lastVerse)+1<juzStart(j+1);
+            if(ordinal(s,firstVerse)>juzStart(j)){int ps=s-1;int pa=Math.max(1,juzStart(j)-ordinal(ps,1)+1);weighted(foot,button(tr("Previous","السابق"),()->reader(ps,pa)));}
+            if(hasNext)weighted(foot,primary(tr("Next surah","السورة التالية"),()->reader(s+1,1)));
+            else weighted(foot,primary(tr("Complete Juz","إتمام الجزء"),()->confirmJuz(j)));
+        }else {if(s>1)weighted(foot,button(tr("Previous surah","السورة السابقة"),()->reader(s-1,1)));if(s<114)weighted(foot,button(tr("Next surah","السورة التالية"),()->reader(s+1,1)));}
+        block(foot);
     }
     void captureReadingPosition(){
         if(!loaded||restoringReading||!"reader".equals(screen)||list==null||list.getChildCount()==0)return;
         int first=list.getFirstVisiblePosition(),count=verses.get(surah-1).size();
-        if(first<0||first>=count)return;
-        ayah=first+1;readingOffset=Math.min(0,list.getChildAt(0).getTop()-list.getPaddingTop());
+        int start=activeJuz>=0?Math.max(1,juzStart(activeJuz)-ordinal(surah,1)+1):1;
+        int end=activeJuz>=0?Math.min(count,juzStart(activeJuz+1)-ordinal(surah,1)):count;
+        if(first<0||first>=end-start+1)return;
+        ayah=first+start;readingOffset=Math.min(0,list.getChildAt(0).getTop()-list.getPaddingTop());
         if(readingStatus!=null)readingStatus.setText(tr("Verse ","الآية ")+num(ayah)+" / "+num(count));
     }
     void changeSize(int d){captureReadingPosition();int a=ayah;size=Math.max(24,Math.min(64,size+d));prefs.edit().putInt("size",size).apply();reader(surah,a,0);}
     void jump(){
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setHint("1 – "+verses.get(surah-1).size());
-        new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Go to verse","انتقل إلى آية")).setView(e).setPositiveButton(tr("Go","انتقال"),(d,w)->{try{int a=Integer.parseInt(normalize(e.getText().toString()));if(a>=1&&a<=verses.get(surah-1).size()){reader(surah,a);return;}}catch(Exception ignored){}Toast.makeText(this,tr("Invalid verse","رقم آية غير صالح"),Toast.LENGTH_SHORT).show();}).setNegativeButton(tr("Cancel","إلغاء"),null).show();
+        new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Go to verse","انتقل إلى آية")).setView(e).setPositiveButton(tr("Go","انتقال"),(d,w)->{try{int a=Integer.parseInt(normalize(e.getText().toString()));if(a>=1&&a<=verses.get(surah-1).size()&&(activeJuz<0||(ordinal(surah,a)>=juzStart(activeJuz)&&ordinal(surah,a)<juzStart(activeJuz+1)))){reader(surah,a);return;}}catch(Exception ignored){}Toast.makeText(this,tr("Invalid verse","رقم آية غير صالح"),Toast.LENGTH_SHORT).show();}).setNegativeButton(tr("Cancel","إلغاء"),null).show();
     }
     Set<String> marks(){return new HashSet<>(prefs.getStringSet("marks",Collections.emptySet()));}
     boolean isMarked(int s,int a){return marks().contains(s+":"+a);}
@@ -241,14 +253,14 @@ public class MainActivity extends Activity {
         Toast.makeText(this,added?tr("Bookmark saved","تم حفظ العلامة"):tr("Bookmark removed","تم حذف العلامة"),Toast.LENGTH_SHORT).show();return true;
     }
     void bookmarks(){
-        screen="bookmarks";base();header(tr("Bookmarks","العلامات"),true);
+        activeJuz=-1;screen="bookmarks";base();header(tr("Bookmarks","العلامات"),true);
         ArrayList<String> m=new ArrayList<>(marks());Collections.sort(m,(left,right)->{String[] l=left.split(":"),r=right.split(":");return Integer.compare(Integer.parseInt(l[0])*1000+Integer.parseInt(l[1]),Integer.parseInt(r[0])*1000+Integer.parseInt(r[1]));});
         if(m.isEmpty()){block(label(tr("Save a verse while reading to find it here.","احفظ آية أثناء القراءة لتجدها هنا."),18,muted));return;}
         list=makeList();list.setAdapter(new Items(){public int getCount(){return m.size();}public View getView(int i,View v,ViewGroup g){String[] k=m.get(i).split(":");return item(num(Integer.parseInt(k[0])),name(Integer.parseInt(k[0])),tr("Verse ","الآية ")+num(Integer.parseInt(k[1])));}});
         list.setOnItemClickListener((x,v,i,id)->{String[] k=m.get(i).split(":");reader(Integer.parseInt(k[0]),Integer.parseInt(k[1]));});
     }
     void juzPage(){
-        screen="juz";base();header(tr("30 Juz","الأجزاء الثلاثون"),true);list=makeList();
+        activeJuz=-1;screen="juz";base();header(tr("30 Juz","الأجزاء الثلاثون"),true);list=makeList();
         list.setAdapter(new Items(){public int getCount(){return 30;}public View getView(int i,View v,ViewGroup g){JSONArray a=juz.optJSONArray(i);return item(num(i+1),tr("Juz ","الجزء ")+num(i+1),name(a.optInt(0))+" • "+num(a.optInt(1)));}});
         list.setOnItemClickListener((x,v,i,id)->{JSONArray a=juz.optJSONArray(i);reader(a.optInt(0),a.optInt(1));});
     }
@@ -392,7 +404,7 @@ public class MainActivity extends Activity {
         if(activeJuz>=0&&ordinal(surah,ayah)>=juzStart(activeJuz)&&ordinal(surah,ayah)<juzStart(activeJuz+1))e.putInt("planResumeJuz",activeJuz).putInt("planResumeS",surah).putInt("planResumeA",ayah).putInt("planResumeOffset",readingOffset);
         e.apply();}}
     @Override protected void onSaveInstanceState(Bundle b){
-        captureReadingPosition();save();b.putString("screen",screen);b.putInt("sura",surah);b.putInt("aya",ayah);b.putInt("readingOffset",readingOffset);super.onSaveInstanceState(b);
+        captureReadingPosition();save();b.putInt("activeJuz",activeJuz);b.putString("screen",screen);b.putInt("sura",surah);b.putInt("aya",ayah);b.putInt("readingOffset",readingOffset);super.onSaveInstanceState(b);
     }
     @Override protected void onPause(){
         captureReadingPosition();save();
