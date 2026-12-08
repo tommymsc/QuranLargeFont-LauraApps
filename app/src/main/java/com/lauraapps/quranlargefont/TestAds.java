@@ -16,7 +16,10 @@ final class TestAds {
     private static final String APP_OPEN="ca-app-pub-3940256099942544/9257395921";
     private final MainActivity a;
     private AppOpenAd openAd;
-    private boolean openLoading,nativeLoading,foreground;
+    private boolean openLoading,nativeLoading,foreground,nativeImpressed;
+    private boolean nativeNear(){if(nativeSlot==null)return false;android.graphics.Rect r=new android.graphics.Rect();nativeSlot.getLocationOnScreen(nativeLocation);return nativeLocation[1]<a.getResources().getDisplayMetrics().heightPixels+a.dp(240);}
+    private final int[] nativeLocation=new int[2];
+    private final ViewTreeObserver.OnScrollChangedListener scrollListener=()->loadNative();
     private long openLoaded,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt;
     private int fullFailures,openFailures,nativeFailures;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -27,7 +30,7 @@ final class TestAds {
     private void log(String format,String event){android.util.Log.d("QuranAds",format+" "+event);}
     private boolean ready,dead,loading,showing;
     private int generation,transitions;
-    private long lastShow=SystemClock.elapsedRealtime();
+    private long lastShow=-90000L;
     private AdView banner;
     private NativeAd nativeAd;
     private InterstitialAd full;
@@ -42,7 +45,8 @@ final class TestAds {
         generation++;
         if(banner!=null){banner.destroy();banner=null;}
         // Keep one native object for its next eligible placement, up to one hour.
-        if(nativeSlot!=null)nativeSlot.removeAllViews();
+        if(nativeSlot!=null){if(nativeSlot.getViewTreeObserver().isAlive())nativeSlot.getViewTreeObserver().removeOnScrollChangedListener(scrollListener);nativeSlot.removeAllViews();}
+        if(nativeImpressed&&nativeAd!=null){nativeAd.destroy();nativeAd=null;nativeImpressed=false;}
         bannerSlot=null;nativeSlot=null;
     }
     void attachBanner(LinearLayout parent){
@@ -67,19 +71,20 @@ final class TestAds {
     void attachNative(LinearLayout parent){
         nativeSlot=new FrameLayout(a);nativeSlot.setVisibility(View.GONE);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(12),0,a.dp(12));
-        parent.addView(nativeSlot,lp);loadNative();
+        parent.addView(nativeSlot,lp);nativeSlot.getViewTreeObserver().addOnScrollChangedListener(scrollListener);nativeSlot.post(()->loadNative());
     }
     private void loadNative(){
-        if(!canLoad()||nativeSlot==null)return;
+        if(!canLoad()||nativeSlot==null||!nativeNear())return;
+        if(nativeAd!=null&&nativeSlot.getChildCount()>0)return;
         if(nativeAd!=null&&now()-nativeLoaded<3600000L){renderNative(nativeAd);return;}
         if(nativeAd!=null){nativeAd.destroy();nativeAd=null;}
         if(nativeLoading||now()<nativeRetry)return;nativeLoading=true;
         new AdLoader.Builder(a,NATIVE).forNativeAd(ad->{
             nativeLoading=false;if(dead){ad.destroy();return;}
-            if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;nativeLoaded=now();nativeFailures=0;log("native","loaded");
-            if(nativeSlot!=null&&foreground)renderNative(ad);
+            if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;nativeImpressed=false;nativeLoaded=now();nativeFailures=0;log("native","loaded");
+            if(nativeSlot!=null&&foreground&&nativeNear())renderNative(ad);
         }).withAdListener(new AdListener(){
-            @Override public void onAdImpression(){log("native","impression");}
+            @Override public void onAdImpression(){nativeImpressed=true;log("native","impression");}
             @Override public void onAdFailedToLoad(LoadAdError e){nativeLoading=false;nativeRetry=now()+retry(++nativeFailures);log("native","failed "+e.getCode());handler.postDelayed(()->loadNative(),Math.max(0,nativeRetry-now()));}
         }).withNativeAdOptions(new NativeAdOptions.Builder().build()).build().loadAd(new AdRequest.Builder().build());
     }
