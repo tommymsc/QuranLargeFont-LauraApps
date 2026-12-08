@@ -163,8 +163,8 @@ public class MainActivity extends Activity {
         if(ads!=null)ads.attachNative(root);
         block(planHero());
         block(goalCard());
-        LinearLayout nav=horizontal();weighted(nav,button(tr("Juz","الأجزاء"),this::juzPage));weighted(nav,button(tr("Bookmarks","العلامات"),this::bookmarks));block(nav);
-        block(primary(tr("Browse all 114 surahs","تصفح سور القرآن"),this::catalogPage));
+        LinearLayout nav=horizontal();weighted(nav,button(tr("Juz","الأجزاء"),()->{if(ads!=null)ads.transition(this::juzPage);else juzPage();}));weighted(nav,button(tr("Bookmarks","العلامات"),()->{if(ads!=null)ads.transition(this::bookmarks);else bookmarks();}));block(nav);
+        block(primary(tr("Browse all 114 surahs","تصفح سور القرآن"),()->{if(ads!=null)ads.transition(this::catalogPage);else catalogPage();}));
         root=outer;bottomNav();if(ads!=null)ads.attachBanner(root);
     }
     void catalogPage(){
@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
         TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setTypeface(quranFont);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){size=24+p*4;preview.setTextSize(size);prefs.edit().putInt("size",size).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
         panel.addView(button(tr("Daily reminder","تذكير يومي"),()->{activeDialog.dismiss();reminderSettings();}));
-        if(ads!=null)panel.addView(button("Test Ads status",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Test Ads status").setMessage(ads.diagnostics()).setPositiveButton("OK",null).show()));
+        if(ads!=null)panel.addView(button("Test Ads status",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Test Ads status").setMessage(ads.diagnostics()).setPositiveButton("OK",null).setNeutralButton("Retry loads",(d,w)->ads.retryVisible()).show()));
         panel.addView(button(ar?"English":"العربية",()->{ar=!ar;prefs.edit().putBoolean("arabic",ar).apply();activeDialog.dismiss();refresh();}));
         panel.addView(button(tr("Text source & license","مصدر النص والترخيص"),()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Tanzil Project").setMessage(tr("Quran text: Tanzil Project, CC BY 3.0. Verbatim text. Original copyright notice included in the bundled source. https://tanzil.net/docs/text_license","نص القرآن: مشروع تنزيل، CC BY 3.0. النص دون تغيير. إشعار حقوق النشر مرفق مع النص الأصلي. https://tanzil.net/docs/text_license")).setPositiveButton(tr("Close","إغلاق"),null).setNeutralButton("tanzil.net",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://tanzil.net/docs/text_license")));}catch(Exception ignored){}}).show()));
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);
@@ -420,7 +420,7 @@ public class MainActivity extends Activity {
         AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Daily verses (1–200)","عدد الآيات يومياً (١–٢٠٠)")).setView(e).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Save","حفظ"),null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{int n=Integer.parseInt(normalize(e.getText().toString()));if(n<1||n>200)throw new Exception();if(!prefs.edit().putInt("dailyGoal",n).commit())throw new Exception();goal=n;d.dismiss();home();}catch(Exception ex){e.setError(tr("Enter 1–200 and try again","أدخل عدداً من ١ إلى ٢٠٠ وحاول مجدداً"));}}));d.show();
     }
-    @Override protected void onResume(){super.onResume();if(ads!=null){ads.resume();if(ads.isShowing()||ads.isStarting())return;}if(loaded){ReadingReminder.schedule(this);if("home".equals(screen))home();else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
+    @Override protected void onResume(){super.onResume();if(ads!=null){ads.resume();if(ads.isShowing()||ads.isStarting())return;}if(loaded){ReadingReminder.schedule(this);if("home".equals(screen)){/* Preserve ad placements on resume. */}else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
     void save(){if(loaded){SharedPreferences.Editor e=prefs.edit().putInt("sura",surah).putInt("aya",ayah).putInt("readingOffset",readingOffset);
         if(activeJuz>=0&&ordinal(surah,ayah)>=juzStart(activeJuz)&&ordinal(surah,ayah)<juzStart(activeJuz+1))e.putInt("planResumeJuz",activeJuz).putInt("planResumeS",surah).putInt("planResumeA",ayah).putInt("planResumeOffset",readingOffset);
         e.apply();}}
