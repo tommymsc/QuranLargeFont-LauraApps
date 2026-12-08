@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
         TextView t=label(name(surah),26,on);t.setTypeface(null,Typeface.BOLD);resume.addView(t);resume.addView(label(tr("Verse ","الآية ")+num(ayah),16,on));
         resume.setFocusable(true);resume.setOnClickListener(v->reader(surah,ayah,readingOffset));block(resume);
         block(goalCard());
+        LinearLayout tools=horizontal();weighted(tools,button(tr("30-day plan","خطة ختم القرآن"),this::planPage));weighted(tools,button(tr("My progress","تقدمي"),this::progressPage));block(tools);
         LinearLayout nav=horizontal();weighted(nav,button(tr("Juz","الأجزاء"),this::juzPage));weighted(nav,button(tr("Bookmarks","العلامات"),this::bookmarks));block(nav);
         block(heading(tr("Surahs","السور"),20));
         EditText search=new EditText(this);search.setSingleLine();search.setTextColor(fg);search.setHintTextColor(muted);search.setTextSize(16);search.setHint(tr("Search surah or number","ابحث عن سورة أو رقم"));search.setPadding(dp(14),dp(9),dp(14),dp(9));search.setBackground(round(card,14));block(search);
@@ -227,7 +228,7 @@ public class MainActivity extends Activity {
         list.setOnItemClickListener((x,v,i,id)->{JSONArray a=juz.optJSONArray(i);reader(a.optInt(0),a.optInt(1));});
     }
     int dialogTheme(){return mode==1?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
-    void refresh(){switch(screen){case "reader":reader(surah,ayah,0);break;case "juz":juzPage();break;case "bookmarks":bookmarks();break;default:home();}}
+    void refresh(){switch(screen){case "reader":reader(surah,ayah,0);break;case "juz":juzPage();break;case "bookmarks":bookmarks();break;case "plan":planPage();break;case "progress":progressPage();break;default:home();}}
     AlertDialog activeDialog;
     void settings(){
         captureReadingPosition();save();LinearLayout panel=vertical();panel.setPadding(dp(18),dp(10),dp(18),dp(10));
@@ -238,6 +239,7 @@ public class MainActivity extends Activity {
         SeekBar seek=new SeekBar(this);seek.setMax(10);seek.setProgress((size-24)/4);seek.setContentDescription(tr("Reading font size","حجم خط القراءة"));panel.addView(seek);
         TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setTypeface(quranFont);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){size=24+p*4;preview.setTextSize(size);prefs.edit().putInt("size",size).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
+        panel.addView(button(tr("Daily reminder","تذكير يومي"),()->{activeDialog.dismiss();reminderSettings();}));
         panel.addView(button(ar?"English":"العربية",()->{ar=!ar;prefs.edit().putBoolean("arabic",ar).apply();activeDialog.dismiss();refresh();}));
         panel.addView(button(tr("Text source & license","مصدر النص والترخيص"),()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Tanzil Project").setMessage(tr("Quran text: Tanzil Project, CC BY 3.0. Verbatim text. Original copyright notice included in the bundled source. https://tanzil.net/docs/text_license","نص القرآن: مشروع تنزيل، CC BY 3.0. النص دون تغيير. إشعار حقوق النشر مرفق مع النص الأصلي. https://tanzil.net/docs/text_license")).setPositiveButton(tr("Close","إغلاق"),null).setNeutralButton("tanzil.net",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://tanzil.net/docs/text_license")));}catch(Exception ignored){}}).show()));
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);
@@ -254,6 +256,63 @@ public class MainActivity extends Activity {
         if(added&&before.size()<goal&&next.size()>=goal)Toast.makeText(this,tr("Daily reading goal completed!","أتممت وردك اليومي، بارك الله فيك"),Toast.LENGTH_LONG).show();
         return true;
     }
+    Set<String> allRead(boolean planOnly){
+        Set<String> result=new HashSet<>();String start=prefs.getString("planStart","");
+        for(Map.Entry<String,?> e:prefs.getAll().entrySet()){
+            String key=e.getKey();if(!key.matches("read_\\d{4}-\\d{2}-\\d{2}")||!(e.getValue() instanceof Set))continue;
+            if(planOnly&&(start.isEmpty()||key.substring(5).compareTo(start)<0))continue;
+            for(Object raw:(Set<?>)e.getValue())if(raw instanceof String){
+                String k=(String)raw;String[] v=k.split(":");try{int s=Integer.parseInt(v[0]),a=Integer.parseInt(v[1]);if(s>=1&&s<=114&&a>=1&&a<=verses.get(s-1).size())result.add(s+":"+a);}catch(Exception ignored){}
+            }
+        }return result;
+    }
+    int ordinal(int s,int a){int n=a-1;for(int i=1;i<s;i++)n+=verses.get(i-1).size();return n;}
+    int juzStart(int j){if(j==30)return 6236;JSONArray a=juz.optJSONArray(j);return ordinal(a.optInt(0),a.optInt(1));}
+    int[] juzCounts(Set<String> marked){
+        int[] out=new int[30];for(String k:marked){String[] v=k.split(":");int n=ordinal(Integer.parseInt(v[0]),Integer.parseInt(v[1]));for(int j=29;j>=0;j--)if(n>=juzStart(j)){out[j]++;break;}}return out;
+    }
+    int planDay(){
+        String start=prefs.getString("planStart","");if(start.isEmpty())return 1;
+        try{java.text.SimpleDateFormat d=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US);d.setTimeZone(TimeZone.getTimeZone("UTC"));long days=(d.parse(dayKey().substring(5)).getTime()-d.parse(start).getTime())/86400000L;return (int)Math.max(1,Math.min(30,days+1));}catch(Exception e){return 1;}
+    }
+    void planPage(){
+        captureReadingPosition();save();readerGeneration++;restoringReading=false;screen="plan";base();header(tr("30-day reading plan","خطة ختم القرآن في ٣٠ يوماً"),true);
+        boolean started=prefs.contains("planStart");int[] counts=juzCounts(allRead(true));int completed=0;for(int j=0;j<30;j++)if(counts[j]==juzStart(j+1)-juzStart(j))completed++;
+        block(label(started?tr("Day ","اليوم ")+num(planDay())+" / "+num(30)+" • "+num(completed)+tr(" Juz completed"," أجزاء مكتملة"):tr("Read one Juz each day. Start whenever you are ready.","اقرأ جزءاً كل يوم. ابدأ عندما تكون مستعداً."),16,fg));
+        if(!started)block(button(tr("Start today","ابدأ اليوم"),()->{if(prefs.edit().putString("planStart",dayKey().substring(5)).commit())planPage();}));
+        else block(button(tr("Start a new plan","بدء خطة جديدة"),()->new AlertDialog.Builder(this,dialogTheme()).setMessage(tr("Start a new plan today? Your personal reading history stays saved; today's reading counts in the new plan.","هل تبدأ خطة جديدة اليوم؟ سيبقى سجل قراءتك محفوظاً وتُحتسب قراءة اليوم في الخطة الجديدة.")).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Start","ابدأ"),(d,w)->{if(prefs.edit().putString("planStart",dayKey().substring(5)).commit())planPage();}).show()));
+        list=makeList();list.setAdapter(new Items(){public int getCount(){return 30;}public View getView(int i,View v,ViewGroup g){JSONArray a=juz.optJSONArray(i);int total=juzStart(i+1)-juzStart(i);return item(num(i+1),tr("Day ","اليوم ")+num(i+1)+" • "+tr("Juz ","الجزء ")+num(i+1)+(counts[i]==total?" ✓":""),name(a.optInt(0))+" • "+num(counts[i])+"/"+num(total));}});
+        list.setOnItemClickListener((x,v,i,id)->{
+            if(!prefs.contains("planStart")){Toast.makeText(this,tr("Start the plan first","ابدأ الخطة أولاً"),Toast.LENGTH_SHORT).show();return;}
+            Set<String> seen=allRead(true);int begin=juzStart(i),end=juzStart(i+1),n=0;int rs=0,ra=0;
+            outer:for(int s=1;s<=114;s++)for(int a=1;a<=verses.get(s-1).size();a++,n++){if(n>=end)break outer;if(n>=begin&&!seen.contains(s+":"+a)){rs=s;ra=a;break outer;}}
+            if(rs==0){JSONArray start=juz.optJSONArray(i);rs=start.optInt(0);ra=start.optInt(1);}reader(rs,ra);
+        });
+    }
+    void progressPage(){
+        captureReadingPosition();save();readerGeneration++;restoringReading=false;screen="progress";base();header(tr("My reading progress","تقدم القراءة"),true);
+        Set<String> seen=allRead(false);int total=seen.size();int[] counts=juzCounts(seen);int completed=0;for(int j=0;j<30;j++)if(counts[j]==juzStart(j+1)-juzStart(j))completed++;
+        block(heading(num(total)+" / "+num(6236)+tr(" verses"," آيات"),24));
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(6236);bar.setProgress(total);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));block(bar);
+        block(label(num(completed)+" / "+num(30)+tr(" Juz completed"," أجزاء مكتملة"),16,accent));
+        block(label(tr("Unique verses marked read, across all days.","الآيات المختلفة التي علّمتها كمقروءة عبر جميع الأيام."),14,muted));
+        block(heading(tr("Last 7 days","آخر ٧ أيام"),18));
+        Calendar day=Calendar.getInstance();java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US);
+        for(int i=0;i<7;i++){String date=fmt.format(day.getTime());int count=prefs.getStringSet("read_"+date,Collections.emptySet()).size();block(item(num(count),i==0?tr("Today","اليوم"):date,tr("Verses marked read","الآيات المقروءة")));day.add(Calendar.DAY_OF_YEAR,-1);}
+    }
+    void reminderSettings(){
+        LinearLayout panel=vertical();panel.setPadding(dp(16),dp(8),dp(16),dp(8));
+        Switch enabled=new Switch(this);enabled.setText(tr("Enable daily reminder","تفعيل التذكير اليومي"));enabled.setChecked(prefs.getBoolean("reminderOn",false));panel.addView(enabled);
+        TimePicker picker=new TimePicker(this);picker.setIs24HourView(android.text.format.DateFormat.is24HourFormat(this));picker.setHour(prefs.getInt("reminderHour",19));picker.setMinute(prefs.getInt("reminderMinute",0));panel.addView(picker);
+        panel.addView(label(tr("Notifications are optional and may arrive later due to battery settings.","التنبيهات اختيارية وقد تتأخر بسبب إعدادات البطارية."),13,muted));
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Daily reminder","التذكير اليومي")).setView(scroll).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Save","حفظ"),(d,w)->{
+            if(!prefs.edit().putBoolean("reminderOn",enabled.isChecked()).putInt("reminderHour",picker.getHour()).putInt("reminderMinute",picker.getMinute()).commit()){Toast.makeText(this,tr("Could not save","تعذر الحفظ"),Toast.LENGTH_SHORT).show();return;}
+            if(enabled.isChecked()&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},402);
+            else {ReadingReminder.schedule(this);if(enabled.isChecked()&&!ReadingReminder.allowed(this))Toast.makeText(this,tr("Allow notifications in Android settings","اسمح بالتنبيهات في إعدادات أندرويد"),Toast.LENGTH_LONG).show();}
+        }).show();
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==402){if(results.length==0||results[0]!=android.content.pm.PackageManager.PERMISSION_GRANTED){prefs.edit().putBoolean("reminderOn",false).apply();Toast.makeText(this,tr("Reminder disabled: permission not granted","تم إيقاف التذكير لعدم منح الإذن"),Toast.LENGTH_SHORT).show();}ReadingReminder.schedule(this);}}
     String progressText(){return tr("Today: ","اليوم: ")+num(todayReads().size())+" / "+num(goal)+tr(" verses"," آيات");}
     void updateDailyStatus(){if(dailyStatus!=null)dailyStatus.setText(progressText());}
     View goalCard(){
@@ -267,7 +326,7 @@ public class MainActivity extends Activity {
         AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Daily verses (1–200)","عدد الآيات يومياً (١–٢٠٠)")).setView(e).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Save","حفظ"),null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{int n=Integer.parseInt(normalize(e.getText().toString()));if(n<1||n>200)throw new Exception();if(!prefs.edit().putInt("dailyGoal",n).commit())throw new Exception();goal=n;d.dismiss();home();}catch(Exception ex){e.setError(tr("Enter 1–200 and try again","أدخل عدداً من ١ إلى ٢٠٠ وحاول مجدداً"));}}));d.show();
     }
-    @Override protected void onResume(){super.onResume();if(loaded){if("home".equals(screen))home();else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
+    @Override protected void onResume(){super.onResume();if(loaded){ReadingReminder.schedule(this);if("home".equals(screen))home();else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
     void save(){if(loaded)prefs.edit().putInt("sura",surah).putInt("aya",ayah).putInt("readingOffset",readingOffset).apply();}
     @Override protected void onSaveInstanceState(Bundle b){
         captureReadingPosition();save();b.putString("screen",screen);b.putInt("sura",surah);b.putInt("aya",ayah);b.putInt("readingOffset",readingOffset);super.onSaveInstanceState(b);
