@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         prefs=getSharedPreferences("reader",0);
-        if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)ads=new TestAds(this);
+        ads=new TestAds(this);
         language=UiLanguage.selected(this);ui=new UiLanguage(this,language);ar="ar".equals(language);menuExtra=Math.max(0,Math.min(6,prefs.getInt("menuExtra",0)));
         goal=Math.max(1,Math.min(200,prefs.getInt("dailyGoal",10)));
         try{quranFont=Typeface.createFromAsset(getAssets(),"fonts/AmiriQuran.ttf");}catch(RuntimeException e){quranFont=Typeface.create("serif",Typeface.NORMAL);android.util.Log.e("QuranReader","Bundled font could not be loaded",e);}
@@ -327,7 +327,14 @@ public class MainActivity extends Activity {
         TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setTextSize(size);preview.setTypeface(quranFont);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){size=24+p*4;preview.setTextSize(size);prefs.edit().putInt("size",size).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
         panel.addView(button(tr("Daily reminder","تذكير يومي"),()->{activeDialog.dismiss();reminderSettings();}));
-        if(ads!=null)panel.addView(button("Test Ads status",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Test Ads status").setMessage(ads.diagnostics()).setPositiveButton("OK",null).setNeutralButton("Retry loads",(d,w)->ads.retryVisible()).show()));
+        if(BuildConfig.DEBUG&&ads!=null)panel.addView(button("Test Ads status",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Test Ads status").setMessage(ads.diagnostics()).setPositiveButton("OK",null).setNeutralButton("Retry loads",(d,w)->ads.retryVisible()).show()));
+        panel.addView(button(tr("Privacy Policy","سياسة الخصوصية"),()->{
+            android.webkit.WebView web=new android.webkit.WebView(this);
+            web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);
+            web.loadUrl("file:///android_asset/privacy-policy.html");
+            new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Privacy Policy","سياسة الخصوصية")).setView(web).setPositiveButton(tr("Close","إغلاق"),null).show();
+        }));
+        if(ads!=null&&ads.privacyRequired())panel.addView(button(tr("Advertising privacy choices","خيارات خصوصية الإعلانات"),()->{activeDialog.dismiss();ads.privacyOptions();}));
         panel.addView(button(tr("Language","اللغة")+" · "+languageName(),()->{activeDialog.dismiss();chooseLanguage();}));
         panel.addView(button(tr("Menu size","حجم خط القوائم")+" · "+menuExtra,()->{activeDialog.dismiss();chooseMenuSize();}));
         panel.addView(button(tr("Text source & license","مصدر النص والترخيص"),()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Tanzil Project").setMessage(tr("Quran text: Tanzil Project, CC BY 3.0. Verbatim text. Original copyright notice included in the bundled source. https://tanzil.net/docs/text_license","نص القرآن: مشروع تنزيل، CC BY 3.0. النص دون تغيير. إشعار حقوق النشر مرفق مع النص الأصلي. https://tanzil.net/docs/text_license")).setPositiveButton(tr("Close","إغلاق"),null).setNeutralButton("tanzil.net",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://tanzil.net/docs/text_license")));}catch(Exception ignored){}}).show()));
