@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         prefs=getSharedPreferences("reader",0);
         ar=prefs.getBoolean("arabic",getResources().getConfiguration().locale.getLanguage().equals("ar"));
         goal=Math.max(1,Math.min(200,prefs.getInt("dailyGoal",10)));
-        quranFont=Typeface.createFromAsset(getAssets(),"fonts/AmiriQuran.ttf");
+        try{quranFont=Typeface.createFromAsset(getAssets(),"fonts/AmiriQuran.ttf");}catch(RuntimeException e){quranFont=Typeface.create("serif",Typeface.NORMAL);android.util.Log.e("QuranReader","Bundled font could not be loaded",e);}
         mode=Math.max(0,Math.min(2,prefs.getInt("mode",0)));
         size=Math.max(24,Math.min(64,prefs.getInt("size",36)));
         surah=prefs.getInt("sura",1); ayah=prefs.getInt("aya",1);
@@ -155,8 +155,8 @@ public class MainActivity extends Activity {
             top.addView(mark);box.addView(top);
             TextView text=label(verses.get(s-1).get(i),size,fg);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
             text.setIncludeFontPadding(true);text.setLineSpacing(dp(10),1.35f);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
-            TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تمت القراءة"),()->{});
-            read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تمت القراءة"));updateDailyStatus();}});box.addView(read);
+            TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"),()->{});
+            read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"));updateDailyStatus();}});box.addView(read);
             LinearLayout wrap=vertical();wrap.setPadding(0,dp(4),0,dp(4));wrap.addView(box);return wrap;
         }});
         final int requestedOffset=readingOffset;
