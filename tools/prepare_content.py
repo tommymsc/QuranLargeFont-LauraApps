@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import xml.etree.ElementTree as ET
-import json, hashlib, shutil
+import json, hashlib, shutil, base64
 EXPECTED_TEXT_SHA256='6933e133dd56db778c801bf738848454e43648105a151e8d84d86a7cae39ec5f'
 EXPECTED_METADATA_SHA256='8867c1d88191472adec9db694b3cd9f135b1a2ef580574d32cf888dcb22c5c7a'
 ROOT=Path(__file__).resolve().parents[1]
@@ -38,5 +38,13 @@ def main():
     if starts[0]!=[1,1] or [tuple(x) for x in starts]!=sorted(set(map(tuple,starts))): raise SystemExit('Invalid Juz ordering')
     OUT.mkdir(parents=True,exist_ok=True); shutil.copyfile(q,OUT/'quran-uthmani.txt')
     (OUT/'metadata.json').write_text(json.dumps({'surahs':names,'juz':starts},ensure_ascii=False),encoding='utf8')
+    fontdir=OUT/'fonts'
+    font=base64.b64decode((fontdir/'AmiriQuran.b64').read_text().strip(),validate=True)
+    if font[:4]!=b'\x00\x01\x00\x00' or len(font)<50000: raise SystemExit('Invalid Amiri Quran font')
+    git_hash=hashlib.sha1(('blob '+str(len(font))+'\0').encode()+font).hexdigest()
+    if git_hash!='2a4de2c4fd3e6fd23656586151935a98723acaff': raise SystemExit('Amiri Quran font checksum mismatch')
+    if 'SIL OPEN FONT LICENSE' not in (fontdir/'OFL.txt').read_text(): raise SystemExit('Font license missing')
+    (fontdir/'AmiriQuran.ttf').write_bytes(font)
+    print('Amiri Quran font verified:',git_hash)
     print('Validated structural integrity: 114 surahs, 6236 verses, 30 juz. SHA-256:',expected)
 if __name__=='__main__': main()
