@@ -16,6 +16,9 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     SharedPreferences prefs;
+    Typeface quranFont;
+    TextView dailyStatus;
+    int goal=10;
     final ArrayList<ArrayList<String>> verses=new ArrayList<>();
     JSONArray names,juz;
     boolean ar,loaded=false;
@@ -33,6 +36,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         prefs=getSharedPreferences("reader",0);
         ar=prefs.getBoolean("arabic",getResources().getConfiguration().locale.getLanguage().equals("ar"));
+        goal=Math.max(1,Math.min(200,prefs.getInt("dailyGoal",10)));
+        quranFont=Typeface.createFromAsset(getAssets(),"fonts/AmiriQuran.ttf");
         mode=Math.max(0,Math.min(2,prefs.getInt("mode",0)));
         size=Math.max(24,Math.min(64,prefs.getInt("size",36)));
         surah=prefs.getInt("sura",1); ayah=prefs.getInt("aya",1);
@@ -99,8 +104,8 @@ public class MainActivity extends Activity {
     View item(String n,String title,String sub){
         LinearLayout outer=vertical();outer.setPadding(0,dp(3),0,dp(3));
         LinearLayout r=horizontal();r.setPadding(dp(12),dp(8),dp(12),dp(8));r.setBackground(round(card,14));
-        TextView number=label(n,16,accent);number.setGravity(Gravity.CENTER);number.setMinWidth(dp(40));r.addView(number);
-        LinearLayout texts=vertical();texts.addView(heading(title,18));texts.addView(label(sub,13,muted));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));outer.addView(r);return outer;
+        TextView number=label(n,16,accent);number.setGravity(Gravity.CENTER);number.setMinWidth(dp(44));number.setMinHeight(dp(44));number.setBackground(round(mode==1?0xFF314D43:0xFFE8F2EB,14));r.addView(number);
+        LinearLayout texts=vertical();texts.setPadding(dp(12),0,dp(6),0);texts.addView(heading(title,18));texts.addView(label(sub,13,muted));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));outer.addView(r);return outer;
     }
     abstract class Items extends BaseAdapter {public Object getItem(int i){return i;}public long getItemId(int i){return i;}}
     String normalize(String s){
@@ -113,9 +118,12 @@ public class MainActivity extends Activity {
         block(label(tr("Comfortable reading • Always offline","قراءة مريحة • دون إنترنت"),15,muted));
         LinearLayout resume=vertical();resume.setBackground(round(accent,20));resume.setPadding(dp(16),dp(15),dp(16),dp(15));
         int on=mode==1?Color.parseColor("#10251C"):Color.WHITE;
+        resume.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{mode==1?0xFF9ED9B8:0xFF0B513E,mode==1?0xFFBEE8CF:0xFF168060}));
+        ((GradientDrawable)resume.getBackground()).setCornerRadius(dp(22));
         resume.addView(label(tr("CONTINUE READING","تابع القراءة"),13,on));
         TextView t=label(name(surah),26,on);t.setTypeface(null,Typeface.BOLD);resume.addView(t);resume.addView(label(tr("Verse ","الآية ")+num(ayah),16,on));
         resume.setFocusable(true);resume.setOnClickListener(v->reader(surah,ayah,readingOffset));block(resume);
+        block(goalCard());
         LinearLayout nav=horizontal();weighted(nav,button(tr("Juz","الأجزاء"),this::juzPage));weighted(nav,button(tr("Bookmarks","العلامات"),this::bookmarks));block(nav);
         block(heading(tr("Surahs","السور"),20));
         EditText search=new EditText(this);search.setSingleLine();search.setTextColor(fg);search.setHintTextColor(muted);search.setTextSize(16);search.setHint(tr("Search surah or number","ابحث عن سورة أو رقم"));search.setPadding(dp(14),dp(9),dp(14),dp(9));search.setBackground(round(card,14));block(search);
@@ -131,6 +139,7 @@ public class MainActivity extends Activity {
         LinearLayout controls=horizontal();TextView smaller=button("A−",()->changeSize(-4));smaller.setContentDescription(tr("Decrease text size","تصغير الخط"));weighted(controls,smaller);
         TextView larger=button("A+",()->changeSize(4));larger.setContentDescription(tr("Increase text size","تكبير الخط"));weighted(controls,larger);weighted(controls,button(tr("Go to","انتقال"),this::jump));block(controls);
         readingStatus=label(tr("Verse ","الآية ")+num(a)+" / "+num(verses.get(s-1).size()),14,muted);block(readingStatus);
+        dailyStatus=label("",13,accent);updateDailyStatus();block(dailyStatus);
         list=makeList();
         final ListView readingList=list;
         // Allow even the final verse to be placed at the top without ListView backfilling earlier verses.
@@ -144,8 +153,10 @@ public class MainActivity extends Activity {
             TextView mark=button(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"),()->{});
             mark.setOnClickListener(v->{if(toggle(s,av)){mark.setText(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"));}});
             top.addView(mark);box.addView(top);
-            TextView text=label(verses.get(s-1).get(i),size,fg);text.setTypeface(Typeface.create("serif",Typeface.NORMAL));text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
-            text.setLineSpacing(dp(8),1.30f);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
+            TextView text=label(verses.get(s-1).get(i),size,fg);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
+            text.setIncludeFontPadding(true);text.setLineSpacing(dp(10),1.35f);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
+            TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تمت القراءة"),()->{});
+            read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تمت القراءة"));updateDailyStatus();}});box.addView(read);
             LinearLayout wrap=vertical();wrap.setPadding(0,dp(4),0,dp(4));wrap.addView(box);return wrap;
         }});
         final int requestedOffset=readingOffset;
@@ -225,7 +236,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<3;i++){final int n=i;panel.addView(button(themes[i]+(mode==i?" ✓":""),()->{mode=n;prefs.edit().putInt("mode",mode).apply();activeDialog.dismiss();refresh();}));}
         panel.addView(label(tr("Reading size","حجم خط القراءة")+" • "+num(size),18,fg));
         SeekBar seek=new SeekBar(this);seek.setMax(10);seek.setProgress((size-24)/4);seek.setContentDescription(tr("Reading font size","حجم خط القراءة"));panel.addView(seek);
-        TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
+        TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setTypeface(quranFont);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){size=24+p*4;preview.setTextSize(size);prefs.edit().putInt("size",size).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
         panel.addView(button(ar?"English":"العربية",()->{ar=!ar;prefs.edit().putBoolean("arabic",ar).apply();activeDialog.dismiss();refresh();}));
         panel.addView(button(tr("Text source & license","مصدر النص والترخيص"),()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Tanzil Project").setMessage(tr("Quran text: Tanzil Project, CC BY 3.0. Verbatim text. Original copyright notice included in the bundled source. https://tanzil.net/docs/text_license","نص القرآن: مشروع تنزيل، CC BY 3.0. النص دون تغيير. إشعار حقوق النشر مرفق مع النص الأصلي. https://tanzil.net/docs/text_license")).setPositiveButton(tr("Close","إغلاق"),null).setNeutralButton("tanzil.net",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://tanzil.net/docs/text_license")));}catch(Exception ignored){}}).show()));
@@ -233,6 +244,30 @@ public class MainActivity extends Activity {
         activeDialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Reading settings","إعدادات القراءة")).setView(scroll).setPositiveButton(tr("Done","تم"),(d,w)->refresh()).create();
         activeDialog.show();
     }
+    String dayKey(){return "read_"+new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());}
+    Set<String> todayReads(){return new HashSet<>(prefs.getStringSet(dayKey(),Collections.emptySet()));}
+    boolean readToday(int s,int a){return todayReads().contains(s+":"+a);}
+    boolean toggleRead(int s,int a){
+        String day=dayKey();Set<String> before=new HashSet<>(prefs.getStringSet(day,Collections.emptySet()));
+        Set<String> next=new HashSet<>(before);String k=s+":"+a;boolean added=next.add(k);if(!added)next.remove(k);
+        if(!prefs.edit().putStringSet(day,next).commit()){prefs.edit().putStringSet(day,before).apply();Toast.makeText(this,tr("Could not save progress","تعذر حفظ التقدم"),Toast.LENGTH_SHORT).show();return false;}
+        if(added&&before.size()<goal&&next.size()>=goal)Toast.makeText(this,tr("Daily reading goal completed!","أتممت وردك اليومي، بارك الله فيك"),Toast.LENGTH_LONG).show();
+        return true;
+    }
+    String progressText(){return tr("Today: ","اليوم: ")+num(todayReads().size())+" / "+num(goal)+tr(" verses"," آيات");}
+    void updateDailyStatus(){if(dailyStatus!=null)dailyStatus.setText(progressText());}
+    View goalCard(){
+        LinearLayout panel=vertical();panel.setPadding(dp(14),dp(8),dp(14),dp(8));panel.setBackground(round(card,18));
+        LinearLayout title=horizontal();title.addView(heading(tr("Daily reading goal","الورد اليومي"),18),new LinearLayout.LayoutParams(0,-2,1));title.addView(button(tr("Edit","تعديل"),this::editGoal));panel.addView(title);
+        panel.addView(label(progressText(),15,accent));ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(goal);bar.setProgress(Math.min(goal,todayReads().size()));bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));panel.addView(bar,new LinearLayout.LayoutParams(-1,dp(8)));
+        panel.addView(label(todayReads().size()>=goal?tr("Goal complete","تم إكمال الورد"):tr("Mark verses as read to track your progress.","علّم الآيات بعد قراءتها لمتابعة تقدمك."),12,muted));return panel;
+    }
+    void editGoal(){
+        EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setText(String.valueOf(goal));e.setSelectAllOnFocus(true);
+        AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Daily verses (1–200)","عدد الآيات يومياً (١–٢٠٠)")).setView(e).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Save","حفظ"),null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{int n=Integer.parseInt(normalize(e.getText().toString()));if(n<1||n>200)throw new Exception();if(!prefs.edit().putInt("dailyGoal",n).commit())throw new Exception();goal=n;d.dismiss();home();}catch(Exception ex){e.setError(tr("Enter 1–200 and try again","أدخل عدداً من ١ إلى ٢٠٠ وحاول مجدداً"));}}));d.show();
+    }
+    @Override protected void onResume(){super.onResume();if(loaded){if("home".equals(screen))home();else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
     void save(){if(loaded)prefs.edit().putInt("sura",surah).putInt("aya",ayah).putInt("readingOffset",readingOffset).apply();}
     @Override protected void onSaveInstanceState(Bundle b){
         captureReadingPosition();save();b.putString("screen",screen);b.putInt("sura",surah);b.putInt("aya",ayah);b.putInt("readingOffset",readingOffset);super.onSaveInstanceState(b);
