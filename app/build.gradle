@@ -2,7 +2,30 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.lauraapps.quranlargefont'
     compileSdk 36
-    defaultConfig { applicationId 'com.lauraapps.quranlargefont'; minSdk 24; targetSdk 36; versionCode 10; versionName '1.5.0' }
+    defaultConfig { applicationId 'com.lauraapps.quranlargefont'; minSdk 24; targetSdk 36; versionCode 11; versionName '1.5.1' }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (System.getenv('RELEASE_KEYSTORE_PATH')) {
+                storeFile file(System.getenv('RELEASE_KEYSTORE_PATH'))
+                storePassword System.getenv('RELEASE_STORE_PASSWORD')
+                keyAlias System.getenv('RELEASE_KEY_ALIAS')
+                keyPassword System.getenv('RELEASE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            manifestPlaceholders = [admobAppId: 'ca-app-pub-3940256099942544~3347511713']
+        }
+        release {
+            manifestPlaceholders = [admobAppId: 'ca-app-pub-2506564165861733~7502243466']
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (System.getenv('RELEASE_KEYSTORE_PATH')) signingConfig signingConfigs.release
+        }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 tasks.register('verifyQuran', Exec) {
@@ -11,4 +34,4 @@ tasks.register('verifyQuran', Exec) {
 }
 tasks.named('preBuild').configure { dependsOn 'verifyQuran' }
 
-dependencies { implementation 'com.google.android.gms:play-services-ads:25.5.0' }
+dependencies { implementation 'com.google.android.gms:play-services-ads:25.5.0'; implementation 'com.google.android.ump:user-messaging-platform:4.0.0' }
