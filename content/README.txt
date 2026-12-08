@@ -1,0 +1,1 @@
+Place the original numbered Uthmani text from https://tanzil.net/download/, official quran-data.xml, and a SHA-256 of the independently reviewed source here. Do not edit the Quran text. See https://tanzil.net/docs/text_license .
