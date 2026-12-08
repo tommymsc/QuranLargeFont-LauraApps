@@ -34,17 +34,19 @@ public class MainActivity extends Activity {
     LinearLayout root;
     ListView list;
     TextView readingStatus;
-    String tr(String en,String arabic){return ar?arabic:en;}
+    String language="en"; UiLanguage ui; int menuExtra=0;
+    String tr(String en,String arabic){return ui==null?en:ui.get(en,arabic);}
+    boolean rtl(){return UiLanguage.rtl(language);}
     int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         prefs=getSharedPreferences("reader",0);
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)ads=new TestAds(this);
-        ar=prefs.getBoolean("arabic",getResources().getConfiguration().locale.getLanguage().equals("ar"));
+        language=UiLanguage.selected(this);ui=new UiLanguage(this,language);ar="ar".equals(language);menuExtra=Math.max(0,Math.min(6,prefs.getInt("menuExtra",0)));
         goal=Math.max(1,Math.min(200,prefs.getInt("dailyGoal",10)));
         try{quranFont=Typeface.createFromAsset(getAssets(),"fonts/AmiriQuran.ttf");}catch(RuntimeException e){quranFont=Typeface.create("serif",Typeface.NORMAL);android.util.Log.e("QuranReader","Bundled font could not be loaded",e);}
         mode=Math.max(0,Math.min(2,prefs.getInt("mode",0)));
-        size=Math.max(24,Math.min(64,prefs.getInt("size",36)));
+        size=Math.max(24,Math.min(96,prefs.getInt("size",44)));
         surah=prefs.getInt("sura",1); ayah=prefs.getInt("aya",1);
         readingOffset=Math.min(0,prefs.getInt("readingOffset",0));
         if(b!=null){readerOrigin=b.getString("readerOrigin","home");activeJuz=b.getInt("activeJuz",-1);surah=b.getInt("sura",surah);ayah=b.getInt("aya",ayah);readingOffset=Math.min(0,b.getInt("readingOffset",readingOffset));}
@@ -90,7 +92,7 @@ public class MainActivity extends Activity {
         if(ads!=null)ads.clearScreen();
         palette();getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(mode==1?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
-        root=vertical();root.setBackgroundColor(bg);root.setLayoutDirection(ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+        root=vertical();root.setBackgroundColor(bg);root.setLayoutDirection(rtl()?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
         root.setPadding(dp(16),dp(8),dp(16),dp(8));
         root.setFocusableInTouchMode(true);
         root.setOnApplyWindowInsetsListener((v,insets)->{
@@ -101,7 +103,7 @@ public class MainActivity extends Activity {
         });
         setContentView(root);root.requestApplyInsets();
     }
-    TextView label(String s,float sp,int c){TextView t=new TextView(this);t.setText(s);t.setTextSize(sp);t.setTextColor(c);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);t.setPadding(dp(3),dp(4),dp(3),dp(4));return t;}
+    TextView label(String s,float sp,int c){TextView t=new TextView(this);t.setText(s);t.setTextSize(sp+menuExtra);t.setTextColor(c);t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);t.setPadding(dp(3),dp(4),dp(3),dp(4));return t;}
     TextView heading(String s,int sp){TextView t=label(s,sp,fg);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
     GradientDrawable outlined(int color,int stroke,int radius){GradientDrawable d=round(color,radius);d.setStroke(dp(1),stroke);return d;}
     int border(){return mode==1?0xFF38554B:mode==2?0xFFDECDAE:0xFFDFE8E1;}
@@ -119,10 +121,10 @@ public class MainActivity extends Activity {
     String readerOrigin="home";
     void header(String title,boolean back){
         LinearLayout h=horizontal();h.setPadding(0,dp(2),0,dp(2));
-        if(back){TextView v=primary(tr("← Back","رجوع →"),this::goBack);v.setTextSize(20);v.setMinHeight(dp(60));v.setMinWidth(dp(110));v.setContentDescription(tr("Go back","العودة إلى الشاشة السابقة"));h.addView(v);}
+        if(back){TextView v=primary(tr("← Back","رجوع →"),this::goBack);v.setTextSize(20+menuExtra);v.setMinHeight(dp(60));v.setMinWidth(dp(110));v.setContentDescription(tr("Go back","العودة إلى الشاشة السابقة"));h.addView(v);}
         else {TextView brand=heading(tr("Quran","القرآن"),22);h.addView(brand);}
         h.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        TextView gear=button(tr("⚙ Settings","الإعدادات ⚙"),this::settings);gear.setTextSize(18);gear.setMinHeight(dp(60));gear.setContentDescription(tr("Settings","الإعدادات"));h.addView(gear);block(h);
+        TextView gear=button(tr("⚙ Settings","الإعدادات ⚙"),this::settings);gear.setTextSize(18+menuExtra);gear.setMinHeight(dp(60));gear.setContentDescription(tr("Settings","الإعدادات"));h.addView(gear);block(h);
         TextView titleView=heading(title,24);titleView.setPadding(dp(4),dp(2),dp(4),dp(2));block(titleView);
     }
     void bottomNav(){
@@ -132,7 +134,7 @@ public class MainActivity extends Activity {
         Runnable[] actions={this::home,this::catalogPage,this::planPage,this::progressPage};
         for(int row=0;row<2;row++){
             LinearLayout line=horizontal();
-            for(int i=row*2;i<row*2+2;i++){final int index=i;Runnable navAction=()->{if(keys[index].equals(screen))return;if(ads!=null)ads.transition(actions[index]);else actions[index].run();};TextView v=keys[i].equals(screen)?primary(symbols[i]+"  "+tr(en[i],aa[i]),navAction):button(symbols[i]+"  "+tr(en[i],aa[i]),navAction);v.setTextSize(18);v.setMinHeight(dp(56));v.setPadding(dp(4),dp(6),dp(4),dp(6));v.setContentDescription(tr(en[i],aa[i])+(keys[i].equals(screen)?tr(", selected","، محدد"):""));weighted(line,v);}
+            for(int i=row*2;i<row*2+2;i++){final int index=i;Runnable navAction=()->{if(keys[index].equals(screen))return;if(ads!=null)ads.transition(actions[index]);else actions[index].run();};TextView v=keys[i].equals(screen)?primary(symbols[i]+"  "+tr(en[i],aa[i]),navAction):button(symbols[i]+"  "+tr(en[i],aa[i]),navAction);v.setTextSize(18+menuExtra);v.setMinHeight(dp(56));v.setPadding(dp(4),dp(6),dp(4),dp(6));v.setContentDescription(tr(en[i],aa[i])+(keys[i].equals(screen)?tr(", selected","، محدد"):""));weighted(line,v);}
             nav.addView(line);
         }block(nav);
     }
@@ -148,10 +150,38 @@ public class MainActivity extends Activity {
         String x=java.text.Normalizer.normalize(s.toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replace("أ","ا").replace("إ","ا").replace("آ","ا").replace("ـ","").trim();
         for(int i=0;i<10;i++)x=x.replace((char)('٠'+i),(char)('0'+i)).replace((char)('۰'+i),(char)('0'+i));return x;
     }
+    String languageName(){for(int i=0;i<UiLanguage.CODES.length;i++)if(language.equals(UiLanguage.CODES[i]))return UiLanguage.NAMES[i];return "English";}
+    void chooseLanguage(){
+        LinearLayout panel=vertical();panel.setPadding(dp(12),dp(8),dp(12),dp(8));
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Language","اللغة")).setView(scroll).setNegativeButton(tr("Cancel","إلغاء"),null).create();
+        for(int i=0;i<UiLanguage.CODES.length;i++){final int index=i;panel.addView(button(UiLanguage.NAMES[i]+(language.equals(UiLanguage.CODES[i])?" ✓":""),()->{
+            captureReadingPosition();save();language=UiLanguage.CODES[index];ar="ar".equals(language);ui=new UiLanguage(this,language);prefs.edit().putString("uiLanguage",language).putBoolean("arabic",ar).apply();dialog.dismiss();refresh();
+        }));}dialog.show();
+    }
+    void chooseMenuSize(){
+        String[] choices={tr("Standard","عادي"),tr("Large","كبير"),tr("Extra large","كبير جداً")};
+        int[] extras={0,3,6};int selected=menuExtra>=6?2:menuExtra>=3?1:0;
+        new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Menu size","حجم خط القوائم")).setSingleChoiceItems(choices,selected,(d,w)->{menuExtra=extras[w];prefs.edit().putInt("menuExtra",menuExtra).apply();d.dismiss();refresh();}).setNegativeButton(tr("Cancel","إلغاء"),null).show();
+    }
+    View fontCard(){
+        LinearLayout panel=vertical();panel.setPadding(dp(12),dp(8),dp(12),dp(10));panel.setBackground(outlined(card,border(),18));
+        panel.addView(heading(tr("Font size","حجم الخط"),22));
+        LinearLayout controls=horizontal();
+        TextView value=heading(num(size),24);value.setGravity(Gravity.CENTER);
+        TextView sample=label(verses.get(0).get(0),size,fg);sample.setTextSize(size);sample.setTypeface(quranFont);sample.setTextDirection(View.TEXT_DIRECTION_RTL);sample.setGravity(Gravity.CENTER);sample.setLineSpacing(dp(8),1.2f);
+        SeekBar slider=new SeekBar(this);slider.setMax(18);slider.setProgress((size-24)/4);slider.setContentDescription(tr("Reading font size","حجم خط القراءة"));
+        TextView minus=button(tr("A−","خط −"),()->slider.setProgress(slider.getProgress()-1));minus.setContentDescription(tr("Decrease text size","تصغير الخط"));weighted(controls,minus);
+        weighted(controls,value);TextView plus=primary(tr("A+","خط +"),()->slider.setProgress(slider.getProgress()+1));plus.setContentDescription(tr("Increase text size","تكبير الخط"));weighted(controls,plus);panel.addView(controls);panel.addView(slider);panel.addView(sample);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){size=24+p*4;value.setText(num(size));sample.setTextSize(size);prefs.edit().putInt("size",size).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
+        panel.addView(button(tr("Menu size","حجم خط القوائم"),this::chooseMenuSize));return panel;
+    }
     void home(){
         captureReadingPosition();save();readerGeneration++;restoringReading=false;
         activeJuz=-1;screen="home";base();header(tr("The Holy Quran","القرآن الكريم"),false);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout outer=root;root=vertical();scroll.addView(root);
+        block(button("🌐 "+tr("Language","اللغة")+" · "+languageName(),this::chooseLanguage));
+        block(fontCard());
         block(label(tr("Comfortable reading • Always offline","قراءة مريحة • دون إنترنت"),15,muted));
         LinearLayout resume=vertical();resume.setBackground(round(accent,20));resume.setPadding(dp(16),dp(15),dp(16),dp(15));
         int on=mode==1?Color.parseColor("#10251C"):Color.WHITE;
@@ -171,7 +201,7 @@ public class MainActivity extends Activity {
         captureReadingPosition();save();readerGeneration++;restoringReading=false;activeJuz=-1;screen="catalog";base();header(tr("Surahs","سور القرآن"),true);
         EditText search=new EditText(this);search.setSingleLine();search.setTextColor(fg);search.setHintTextColor(muted);search.setTextSize(16);search.setHint(tr("Search surah or number","ابحث عن سورة أو رقم"));search.setPadding(dp(14),dp(9),dp(14),dp(9));search.setBackground(round(card,14));block(search);
         list=makeList();ArrayList<Integer> ids=new ArrayList<>();for(int i=1;i<=114;i++)ids.add(i);
-        Items ad=new Items(){public int getCount(){return ids.size();}public View getView(int i,View v,ViewGroup g){int s=ids.get(i);return item(num(s),name(s),ar?"عدد الآيات "+num(verses.get(s-1).size()):arabicName(s)+" • "+verses.get(s-1).size()+" verses");}};
+        Items ad=new Items(){public int getCount(){return ids.size();}public View getView(int i,View v,ViewGroup g){int s=ids.get(i);return item(num(s),name(s),ar?"عدد الآيات "+num(verses.get(s-1).size()):arabicName(s)+" • "+num(verses.get(s-1).size())+tr(" verses"," آيات"));}};
         list.setAdapter(ad);list.setOnItemClickListener((x,v,i,id)->reader(ids.get(i),1));
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int c){ids.clear();String q=normalize(s.toString());for(int i=1;i<=114;i++){JSONObject o=names.optJSONObject(i-1);if(normalize(o.optString("en")+" "+o.optString("ar")+" "+i).contains(q))ids.add(i);}ad.notifyDataSetChanged();}public void afterTextChanged(Editable e){}});
         bottomNav();
@@ -202,7 +232,7 @@ public class MainActivity extends Activity {
             TextView mark=button(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"),()->{});
             mark.setOnClickListener(v->{if(toggle(s,av)){mark.setText(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"));}});
             top.addView(mark);box.addView(top);
-            TextView text=label(verses.get(s-1).get(av-1),size,fg);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
+            TextView text=label(verses.get(s-1).get(av-1),size,fg);text.setTextSize(size);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
             text.setIncludeFontPadding(true);text.setLineSpacing(dp(10),1.35f);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
             TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"),()->{});
             read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"));updateDailyStatus();}});box.addView(read);
@@ -257,7 +287,7 @@ public class MainActivity extends Activity {
         ayah=first+start;readingOffset=Math.min(0,list.getChildAt(0).getTop()-list.getPaddingTop());
         if(readingStatus!=null)readingStatus.setText(tr("Verse ","الآية ")+num(ayah)+" / "+num(count));
     }
-    void changeSize(int d){captureReadingPosition();int a=ayah;size=Math.max(24,Math.min(64,size+d));prefs.edit().putInt("size",size).apply();reader(surah,a,0);}
+    void changeSize(int d){captureReadingPosition();int a=ayah;size=Math.max(24,Math.min(96,size+d));prefs.edit().putInt("size",size).apply();reader(surah,a,0);}
     void jump(){
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setHint("1 – "+verses.get(surah-1).size());
         new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Go to verse","انتقل إلى آية")).setView(e).setPositiveButton(tr("Go","انتقال"),(d,w)->{try{int a=Integer.parseInt(normalize(e.getText().toString()));if(a>=1&&a<=verses.get(surah-1).size()&&(activeJuz<0||(ordinal(surah,a)>=juzStart(activeJuz)&&ordinal(surah,a)<juzStart(activeJuz+1)))){reader(surah,a);return;}}catch(Exception ignored){}Toast.makeText(this,tr("Invalid verse","رقم آية غير صالح"),Toast.LENGTH_SHORT).show();}).setNegativeButton(tr("Cancel","إلغاء"),null).show();
@@ -293,12 +323,13 @@ public class MainActivity extends Activity {
         String[] themes={tr("Light","فاتح"),tr("Dark","داكن"),tr("Sepia","بني هادئ")};
         for(int i=0;i<3;i++){final int n=i;panel.addView(button(themes[i]+(mode==i?" ✓":""),()->{mode=n;prefs.edit().putInt("mode",mode).apply();activeDialog.dismiss();refresh();}));}
         panel.addView(label(tr("Reading size","حجم خط القراءة")+" • "+num(size),18,fg));
-        SeekBar seek=new SeekBar(this);seek.setMax(10);seek.setProgress((size-24)/4);seek.setContentDescription(tr("Reading font size","حجم خط القراءة"));panel.addView(seek);
-        TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setTypeface(quranFont);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
+        SeekBar seek=new SeekBar(this);seek.setMax(18);seek.setProgress((size-24)/4);seek.setContentDescription(tr("Reading font size","حجم خط القراءة"));panel.addView(seek);
+        TextView preview=label(verses.get(surah-1).get(ayah-1),size,fg);preview.setTextSize(size);preview.setTypeface(quranFont);preview.setMaxLines(3);preview.setTextDirection(View.TEXT_DIRECTION_RTL);panel.addView(preview);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){size=24+p*4;preview.setTextSize(size);prefs.edit().putInt("size",size).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}});
         panel.addView(button(tr("Daily reminder","تذكير يومي"),()->{activeDialog.dismiss();reminderSettings();}));
         if(ads!=null)panel.addView(button("Test Ads status",()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Test Ads status").setMessage(ads.diagnostics()).setPositiveButton("OK",null).setNeutralButton("Retry loads",(d,w)->ads.retryVisible()).show()));
-        panel.addView(button(ar?"English":"العربية",()->{ar=!ar;prefs.edit().putBoolean("arabic",ar).apply();activeDialog.dismiss();refresh();}));
+        panel.addView(button(tr("Language","اللغة")+" · "+languageName(),()->{activeDialog.dismiss();chooseLanguage();}));
+        panel.addView(button(tr("Menu size","حجم خط القوائم")+" · "+menuExtra,()->{activeDialog.dismiss();chooseMenuSize();}));
         panel.addView(button(tr("Text source & license","مصدر النص والترخيص"),()->new AlertDialog.Builder(this,dialogTheme()).setTitle("Tanzil Project").setMessage(tr("Quran text: Tanzil Project, CC BY 3.0. Verbatim text. Original copyright notice included in the bundled source. https://tanzil.net/docs/text_license","نص القرآن: مشروع تنزيل، CC BY 3.0. النص دون تغيير. إشعار حقوق النشر مرفق مع النص الأصلي. https://tanzil.net/docs/text_license")).setPositiveButton(tr("Close","إغلاق"),null).setNeutralButton("tanzil.net",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://tanzil.net/docs/text_license")));}catch(Exception ignored){}}).show()));
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);
         activeDialog=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Reading settings","إعدادات القراءة")).setView(scroll).setPositiveButton(tr("Done","تم"),(d,w)->refresh()).create();
