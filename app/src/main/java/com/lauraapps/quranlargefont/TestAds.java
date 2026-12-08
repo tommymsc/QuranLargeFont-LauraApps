@@ -5,15 +5,16 @@ import android.os.SystemClock;
 import android.view.*;
 import android.widget.*;
 import com.google.android.gms.ads.*;
+import com.google.android.ump.*;
 import com.google.android.gms.ads.interstitial.*;
 import com.google.android.gms.ads.appopen.AppOpenAd;
 import com.google.android.gms.ads.nativead.*;
 
 final class TestAds {
-    private static final String BANNER="ca-app-pub-3940256099942544/9214589741";
-    private static final String INTERSTITIAL="ca-app-pub-3940256099942544/1033173712";
-    private static final String NATIVE="ca-app-pub-3940256099942544/2247696110";
-    private static final String APP_OPEN="ca-app-pub-3940256099942544/9257395921";
+    private static final String BANNER=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9214589741":"ca-app-pub-2506564165861733/3502133751";
+    private static final String INTERSTITIAL=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/1033173712":"ca-app-pub-2506564165861733/3507158130";
+    private static final String NATIVE=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/2247696110":"ca-app-pub-2506564165861733/1071411538";
+    private static final String APP_OPEN=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9257395921":"ca-app-pub-2506564165861733/1734911467";
     private final MainActivity a;
     private AppOpenAd openAd;
     private boolean openLoading,nativeLoading,foreground,nativeImpressed;
@@ -26,10 +27,11 @@ final class TestAds {
     private long now(){return SystemClock.elapsedRealtime();}
     private long retry(int failures){return Math.min(300000L,30000L*(1L<<Math.min(4,Math.max(0,failures-1))));}
     private boolean online(){android.net.ConnectivityManager cm=(android.net.ConnectivityManager)a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);return cm!=null&&cm.getActiveNetwork()!=null;}
-    private boolean canLoad(){return ready&&!dead&&foreground&&online();}
+    private boolean canLoad(){return ready&&!dead&&foreground&&online()&&(BuildConfig.DEBUG||(consent!=null&&consent.canRequestAds()&&!consentBusy));}
     private void log(String format,String event){states.put(format,event);android.util.Log.d("QuranAds",format+" "+event);}
     String diagnostics(){return "Banner: "+states.getOrDefault("banner","pending")+"\nInterstitial: "+states.getOrDefault("interstitial","pending")+"\nNative: "+states.getOrDefault("native","pending")+"\nApp Open: "+states.getOrDefault("app_open","pending");}
-    private boolean ready,dead,loading,showing;
+    private boolean ready,dead,loading,showing,initialized,consentStarted,consentBusy;
+    private ConsentInformation consent;
     private int generation,transitions;
     private long lastShow=-10000L;
     private static final long TEST_GAP=10000L;
@@ -43,9 +45,35 @@ final class TestAds {
     private FrameLayout bannerSlot,nativeSlot;
     TestAds(MainActivity activity){
         a=activity;
+        if(BuildConfig.DEBUG)initAds();
+        else consent=UserMessagingPlatform.getConsentInformation(a);
+    }
+    private void initAds(){
+        if(initialized||dead)return;
+        initialized=true;
         MobileAds.initialize(a,status->a.runOnUiThread(()->{
             if(dead)return;ready=true;preloadOpen();if(!startupPending){preload();loadBanner();loadNative();}
         }));
+    }
+    private void requestConsent(){
+        if(BuildConfig.DEBUG||consentStarted||dead||!foreground)return;
+        consentStarted=true;consentBusy=true;
+        consent.requestConsentInfoUpdate(a,new ConsentRequestParameters.Builder().build(),()->{
+            if(dead)return;
+            UserMessagingPlatform.loadAndShowConsentFormIfRequired(a,error->consentFinished());
+        },error->consentFinished());
+    }
+    private void consentFinished(){
+        if(dead)return;consentBusy=false;
+        if(consent.canRequestAds()){initAds();preloadOpen();preload();loadBanner();loadNative();}
+        else finishStartup();
+    }
+    boolean privacyRequired(){return consent!=null&&consent.getPrivacyOptionsRequirementStatus()==ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;}
+    void privacyOptions(){
+        if(consent==null||dead)return;
+        consentBusy=true;clearScreen();full=null;openAd=null;
+        UserMessagingPlatform.showPrivacyOptionsForm(a,error->{if(dead)return;consentFinished();a.refresh();});
+    
     }
     void clearScreen(){
         generation++;
@@ -79,7 +107,7 @@ final class TestAds {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(12),0,a.dp(12));
         parent.addView(nativeSlot,lp);nativeSlot.getViewTreeObserver().addOnScrollChangedListener(scrollListener);nativeSlot.post(()->loadNative());nativeSlot.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->loadNative());
     }
-    void retryVisible(){if(dead)return;nativeRetry=0;openRetry=0;fullRetry=0;loadNative();preloadOpen();preload();}
+    void retryVisible(){if(dead||!BuildConfig.DEBUG)return;nativeRetry=0;openRetry=0;fullRetry=0;loadNative();preloadOpen();preload();}
     private void loadNative(){
         if(!canLoad()||nativeSlot==null)return;
         if(nativeAd!=null&&nativeSlot.getChildCount()>0)return;
@@ -124,7 +152,7 @@ final class TestAds {
     void transition(Runnable action){
         transitions++;
         if(full!=null&&now()-fullLoaded>=3600000L)full=null;
-        if(dead||showing||full==null||transitions<1||now()-lastShow<TEST_GAP){action.run();preload();return;}
+        if(dead||!canLoad()||showing||full==null||transitions<1||now()-lastShow<TEST_GAP){action.run();preload();return;}
         InterstitialAd ad=full;full=null;showing=true;transitions=0;lastShow=SystemClock.elapsedRealtime();
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
@@ -146,7 +174,7 @@ final class TestAds {
     }
     private void showOpen(){
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
-        if(dead||!foreground||showing||openAd==null||(!startupPending&&!"home".equals(a.screen))||(!startupPending&&now()-lastShow<TEST_GAP))return;
+        if(dead||!canLoad()||!foreground||showing||openAd==null||(!startupPending&&!"home".equals(a.screen))||(!startupPending&&now()-lastShow<TEST_GAP))return;
         AppOpenAd ad=openAd;openAd=null;showing=true;lastShow=now();transitions=0;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
@@ -163,7 +191,7 @@ final class TestAds {
     boolean isStarting(){return startupPending;}
     void pause(){foreground=false;backgroundAt=now();if(banner!=null)banner.pause();}
     void resume(){
-        foreground=true;if(banner!=null)banner.resume();
+        foreground=true;requestConsent();if(banner!=null)banner.resume();
         boolean returning=!firstResume&&backgroundAt>0&&now()-backgroundAt>=1000;
         firstResume=false;backgroundAt=0;if((returning||startupPending)&&!showing)showOpen();
         if(startupPending&&!online()){finishStartup();return;}
