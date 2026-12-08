@@ -17,12 +17,12 @@ public class ReadingReminder extends BroadcastReceiver {
     }
     @Override public void onReceive(Context c,Intent i){
         if("com.lauraapps.quranlargefont.REMIND".equals(i.getAction())&&prefs(c).getBoolean("reminderOn",false)&&allowed(c)){
-            boolean ar=prefs(c).getBoolean("arabic",c.getResources().getConfiguration().locale.getLanguage().equals("ar"));
+            UiLanguage ui=new UiLanguage(c,UiLanguage.selected(c));
             NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
-            if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,ar?"ورد القرآن اليومي":"Daily Quran reading",NotificationManager.IMPORTANCE_DEFAULT));
+            if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,ui.get("Daily Quran reading","ورد القرآن اليومي"),NotificationManager.IMPORTANCE_DEFAULT));
             PendingIntent open=PendingIntent.getActivity(c,403,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
             Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,CHANNEL):new Notification.Builder(c);
-            b.setSmallIcon(R.drawable.ic_reminder).setContentTitle(ar?"وردك اليومي":"Your daily reading").setContentText(ar?"حان وقت قراءة القرآن الكريم":"Take a moment to continue your Quran reading.").setContentIntent(open).setAutoCancel(true);
+            b.setSmallIcon(R.drawable.ic_reminder).setContentTitle(ui.get("Your daily reading","وردك اليومي")).setContentText(ui.get("Take a moment to continue your Quran reading.","حان وقت قراءة القرآن الكريم")).setContentIntent(open).setAutoCancel(true);
             try{nm.notify(403,b.build());}catch(SecurityException ignored){}
         }
         schedule(c);
