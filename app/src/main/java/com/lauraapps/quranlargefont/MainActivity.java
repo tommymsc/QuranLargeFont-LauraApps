@@ -14,7 +14,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-public class MainActivity extends Activity {
+public class MainActivity extends androidx.activity.ComponentActivity {
     SharedPreferences prefs;
     TestAds ads;
     Typeface quranFont;
@@ -40,6 +40,12 @@ public class MainActivity extends Activity {
     int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+            @Override public void handleOnBackPressed(){
+                if(loaded&&!screen.equals("home")){captureReadingPosition();save();goBack();}
+                else {setEnabled(false);getOnBackPressedDispatcher().onBackPressed();}
+            }
+        });
         prefs=getSharedPreferences("reader",0);
         ads=new TestAds(this);
         language=UiLanguage.selected(this);ui=new UiLanguage(this,language);ar="ar".equals(language);menuExtra=Math.max(0,Math.min(6,prefs.getInt("menuExtra",0)));
@@ -472,5 +478,5 @@ public class MainActivity extends Activity {
         super.onPause();
     }
     @Override protected void onDestroy(){if(ads!=null)ads.destroy();super.onDestroy();}
-    @Override public void onBackPressed(){if(loaded&&!screen.equals("home")){captureReadingPosition();save();goBack();}else super.onBackPressed();}
+
 }
