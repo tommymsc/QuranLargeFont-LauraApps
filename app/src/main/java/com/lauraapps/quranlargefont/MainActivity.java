@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
     void toggle(int s,int a){Set<String> m=marks();String k=s+":"+a;if(!m.add(k))m.remove(k);prefs.edit().putStringSet("marks",m).apply();}
     void bookmarks(){
         screen="bookmarks";base();header(tr("Bookmarks","العلامات"),true);
-        ArrayList<String> m=new ArrayList<>(marks());m.sort(Comparator.comparingInt(k->{String[] t=k.split(":");return Integer.parseInt(t[0])*1000+Integer.parseInt(t[1]);}));
+        ArrayList<String> m=new ArrayList<>(marks());Collections.sort(m,(left,right)->{String[] l=left.split(":"),r=right.split(":");return Integer.compare(Integer.parseInt(l[0])*1000+Integer.parseInt(l[1]),Integer.parseInt(r[0])*1000+Integer.parseInt(r[1]));});
         if(m.isEmpty()){block(label(tr("Save a verse while reading to find it here.","احفظ آية أثناء القراءة لتجدها هنا."),18,muted));return;}
         list=makeList();list.setAdapter(new Items(){public int getCount(){return m.size();}public View getView(int i,View v,ViewGroup g){String[] k=m.get(i).split(":");return item(num(Integer.parseInt(k[0])),name(Integer.parseInt(k[0])),tr("Verse ","الآية ")+num(Integer.parseInt(k[1])));}});
         list.setOnItemClickListener((x,v,i,id)->{String[] k=m.get(i).split(":");reader(Integer.parseInt(k[0]),Integer.parseInt(k[1]));});
