@@ -34,4 +34,4 @@ tasks.register('verifyQuran', Exec) {
 }
 tasks.named('preBuild').configure { dependsOn 'verifyQuran' }
 
-dependencies { implementation 'com.google.android.gms:play-services-ads:25.5.0'; implementation 'com.google.android.ump:user-messaging-platform:4.0.0' }
+dependencies { implementation 'androidx.activity:activity:1.10.1'; implementation 'com.google.android.gms:play-services-ads:25.5.0'; implementation 'com.google.android.ump:user-messaging-platform:4.0.0' }
