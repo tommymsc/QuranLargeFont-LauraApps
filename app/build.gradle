@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.lauraapps.quranlargefont'
+    compileSdk 36
+    defaultConfig { applicationId 'com.lauraapps.quranlargefont'; minSdk 23; targetSdk 36; versionCode 1; versionName '1.0.0' }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+tasks.register('verifyQuran', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python3', 'tools/prepare_content.py'
+}
+tasks.named('preBuild').configure { dependsOn 'verifyQuran' }
