@@ -16,6 +16,7 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     SharedPreferences prefs;
+    TestAds ads;
     Typeface quranFont;
     TextView dailyStatus;
     int goal=10;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         prefs=getSharedPreferences("reader",0);
+        if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)ads=new TestAds(this);
         ar=prefs.getBoolean("arabic",getResources().getConfiguration().locale.getLanguage().equals("ar"));
         goal=Math.max(1,Math.min(200,prefs.getInt("dailyGoal",10)));
         try{quranFont=Typeface.createFromAsset(getAssets(),"fonts/AmiriQuran.ttf");}catch(RuntimeException e){quranFont=Typeface.create("serif",Typeface.NORMAL);android.util.Log.e("QuranReader","Bundled font could not be loaded",e);}
@@ -85,6 +87,7 @@ public class MainActivity extends Activity {
     LinearLayout vertical(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.VERTICAL);return x;}
     LinearLayout horizontal(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.HORIZONTAL);x.setGravity(Gravity.CENTER_VERTICAL);return x;}
     void base(){
+        if(ads!=null)ads.clearScreen();
         palette();getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(mode==1?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         root=vertical();root.setBackgroundColor(bg);root.setLayoutDirection(ar?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
@@ -129,7 +132,7 @@ public class MainActivity extends Activity {
         Runnable[] actions={this::home,this::catalogPage,this::planPage,this::progressPage};
         for(int row=0;row<2;row++){
             LinearLayout line=horizontal();
-            for(int i=row*2;i<row*2+2;i++){TextView v=keys[i].equals(screen)?primary(symbols[i]+"  "+tr(en[i],aa[i]),actions[i]):button(symbols[i]+"  "+tr(en[i],aa[i]),actions[i]);v.setTextSize(18);v.setMinHeight(dp(56));v.setPadding(dp(4),dp(6),dp(4),dp(6));v.setContentDescription(tr(en[i],aa[i])+(keys[i].equals(screen)?tr(", selected","، محدد"):""));weighted(line,v);}
+            for(int i=row*2;i<row*2+2;i++){final int index=i;Runnable navAction=()->{if(keys[index].equals(screen))return;if(ads!=null)ads.transition(actions[index]);else actions[index].run();};TextView v=keys[i].equals(screen)?primary(symbols[i]+"  "+tr(en[i],aa[i]),navAction):button(symbols[i]+"  "+tr(en[i],aa[i]),navAction);v.setTextSize(18);v.setMinHeight(dp(56));v.setPadding(dp(4),dp(6),dp(4),dp(6));v.setContentDescription(tr(en[i],aa[i])+(keys[i].equals(screen)?tr(", selected","، محدد"):""));weighted(line,v);}
             nav.addView(line);
         }block(nav);
     }
@@ -161,7 +164,8 @@ public class MainActivity extends Activity {
         block(goalCard());
         LinearLayout nav=horizontal();weighted(nav,button(tr("Juz","الأجزاء"),this::juzPage));weighted(nav,button(tr("Bookmarks","العلامات"),this::bookmarks));block(nav);
         block(primary(tr("Browse all 114 surahs","تصفح سور القرآن"),this::catalogPage));
-        root=outer;bottomNav();
+        if(ads!=null)ads.attachNative(root);
+        root=outer;bottomNav();if(ads!=null)ads.attachBanner(root);
     }
     void catalogPage(){
         captureReadingPosition();save();readerGeneration++;restoringReading=false;activeJuz=-1;screen="catalog";base();header(tr("Surahs","سور القرآن"),true);
@@ -415,7 +419,7 @@ public class MainActivity extends Activity {
         AlertDialog d=new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Daily verses (1–200)","عدد الآيات يومياً (١–٢٠٠)")).setView(e).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Save","حفظ"),null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{int n=Integer.parseInt(normalize(e.getText().toString()));if(n<1||n>200)throw new Exception();if(!prefs.edit().putInt("dailyGoal",n).commit())throw new Exception();goal=n;d.dismiss();home();}catch(Exception ex){e.setError(tr("Enter 1–200 and try again","أدخل عدداً من ١ إلى ٢٠٠ وحاول مجدداً"));}}));d.show();
     }
-    @Override protected void onResume(){super.onResume();if(loaded){ReadingReminder.schedule(this);if("home".equals(screen))home();else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
+    @Override protected void onResume(){super.onResume();if(ads!=null){ads.resume();if(ads.isShowing())return;}if(loaded){ReadingReminder.schedule(this);if("home".equals(screen))home();else if("reader".equals(screen)){updateDailyStatus();if(list!=null&&list.getAdapter()!=null){android.widget.ListAdapter a=list.getAdapter();if(a instanceof HeaderViewListAdapter)a=((HeaderViewListAdapter)a).getWrappedAdapter();if(a instanceof BaseAdapter)((BaseAdapter)a).notifyDataSetChanged();}}}}
     void save(){if(loaded){SharedPreferences.Editor e=prefs.edit().putInt("sura",surah).putInt("aya",ayah).putInt("readingOffset",readingOffset);
         if(activeJuz>=0&&ordinal(surah,ayah)>=juzStart(activeJuz)&&ordinal(surah,ayah)<juzStart(activeJuz+1))e.putInt("planResumeJuz",activeJuz).putInt("planResumeS",surah).putInt("planResumeA",ayah).putInt("planResumeOffset",readingOffset);
         e.apply();}}
@@ -423,9 +427,11 @@ public class MainActivity extends Activity {
         captureReadingPosition();save();b.putString("readerOrigin",readerOrigin);b.putInt("activeJuz",activeJuz);b.putString("screen",screen);b.putInt("sura",surah);b.putInt("aya",ayah);b.putInt("readingOffset",readingOffset);super.onSaveInstanceState(b);
     }
     @Override protected void onPause(){
+        if(ads!=null)ads.pause();
         captureReadingPosition();save();
         if(loaded)prefs.edit().putInt("sura",surah).putInt("aya",ayah).putInt("readingOffset",readingOffset).commit();
         super.onPause();
     }
+    @Override protected void onDestroy(){if(ads!=null)ads.destroy();super.onDestroy();}
     @Override public void onBackPressed(){if(loaded&&!screen.equals("home")){captureReadingPosition();save();goBack();}else super.onBackPressed();}
 }
