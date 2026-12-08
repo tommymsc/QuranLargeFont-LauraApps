@@ -1,4 +1,4 @@
-name: Android debug
+name: Android debug and release
 on:
   workflow_dispatch:
   push:
@@ -36,6 +36,38 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: gradle :app:assembleDebug
+      - name: Prepare upload signing if configured
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$RELEASE_STORE_PASSWORD" && -n "$RELEASE_KEY_ALIAS" && -n "$RELEASE_KEY_PASSWORD" ]]; then
+            umask 077
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/quran-upload.jks"
+            echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/quran-upload.jks" >> "$GITHUB_ENV"
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Upload signing secrets unavailable; release bundle will be unsigned.'
+          fi
+      - name: Compile optimized release bundle
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:bundleRelease :app:lintRelease
+      - name: Verify release signature
+        if: steps.signing.outputs.configured == 'true'
+        run: |
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quran-release-${{ steps.signing.outputs.configured == 'true' && 'signed' || 'unsigned' }}
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: quran-debug
