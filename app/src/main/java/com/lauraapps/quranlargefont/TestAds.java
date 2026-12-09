@@ -35,6 +35,9 @@ final class TestAds {
     private int generation,transitions;
     private long lastShow=-10000L;
     private static final long TEST_GAP=10000L;
+    private static final long INTERSTITIAL_GAP=60000L;
+    private static final int INTERSTITIAL_TRANSITIONS=3;
+    private long lastInterstitial=-60000L;
     private boolean startupPending,firstResume=true;
     private long startupDeadline;
     private Runnable startupDone;
@@ -150,14 +153,14 @@ final class TestAds {
     }
     // Only explicit navigation between non-reader sections; never delay reading.
     void transition(Runnable action){
-        transitions++;
+        transitions=Math.min(INTERSTITIAL_TRANSITIONS,transitions+1);
         if(full!=null&&now()-fullLoaded>=3600000L)full=null;
-        if(dead||!canLoad()||showing||full==null||transitions<1||now()-lastShow<TEST_GAP){action.run();preload();return;}
-        InterstitialAd ad=full;full=null;showing=true;transitions=0;lastShow=SystemClock.elapsedRealtime();
+        if(dead||!canLoad()||showing||full==null||transitions<INTERSTITIAL_TRANSITIONS||now()-lastShow<TEST_GAP||now()-lastInterstitial<INTERSTITIAL_GAP){action.run();preload();return;}
+        InterstitialAd ad=full;full=null;showing=true;transitions=0;lastShow=SystemClock.elapsedRealtime();lastInterstitial=lastShow;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
             private void finish(){if(done)return;done=true;showing=false;if(!dead&&!a.isFinishing()){action.run();preload();}}
-            @Override public void onAdImpression(){log("interstitial","impression");}
+            @Override public void onAdImpression(){lastInterstitial=now();log("interstitial","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
             @Override public void onAdFailedToShowFullScreenContent(AdError e){finish();}
         });

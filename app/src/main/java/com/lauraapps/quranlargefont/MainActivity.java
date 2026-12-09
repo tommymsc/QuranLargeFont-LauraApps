@@ -210,7 +210,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         Items ad=new Items(){public int getCount(){return ids.size();}public View getView(int i,View v,ViewGroup g){int s=ids.get(i);return item(num(s),name(s),ar?"عدد الآيات "+num(verses.get(s-1).size()):arabicName(s)+" • "+num(verses.get(s-1).size())+tr(" verses"," آيات"));}};
         list.setAdapter(ad);list.setOnItemClickListener((x,v,i,id)->reader(ids.get(i),1));
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int c){ids.clear();String q=normalize(s.toString());for(int i=1;i<=114;i++){JSONObject o=names.optJSONObject(i-1);if(normalize(o.optString("en")+" "+o.optString("ar")+" "+i).contains(q))ids.add(i);}ad.notifyDataSetChanged();}public void afterTextChanged(Editable e){}});
-        bottomNav();
+        bottomNav();if(ads!=null)ads.attachBanner(root);
     }
     void reader(int s,int a){reader(s,a,0);}
     void reader(int s,int a,int offset){
@@ -423,7 +423,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         if(started)block(label(tr("Scheduled day ","اليوم المقرر ")+num(planDay())+" / "+num(30)+" · "+tr("Continue any unfinished Juz","تابع أي جزء غير مكتمل"),13,muted));
         if(started)block(button(tr("Restart plan","إعادة بدء الختمة"),()->new AlertDialog.Builder(this,dialogTheme()).setMessage(tr("Start a new plan today? Previous history remains; today's readings count in the new plan.","هل تبدأ ختمة جديدة اليوم؟ يبقى سجل قراءتك وتُحتسب قراءة اليوم.")).setNegativeButton(tr("Cancel","إلغاء"),null).setPositiveButton(tr("Start","ابدأ"),(d,w)->startPlan()).show()));
         list=makeList();list.setAdapter(new Items(){public int getCount(){return 30;}public View getView(int i,View v,ViewGroup g){JSONArray a=juz.optJSONArray(i);int total=juzStart(i+1)-juzStart(i);return item(counts[i]==total?"✓":num(i+1),tr("Day ","اليوم ")+num(i+1)+" · "+tr("Juz ","الجزء ")+num(i+1),name(a.optInt(0))+" · "+num(counts[i])+"/"+num(total)+tr(" verses"," آيات"));}});
-        list.setOnItemClickListener((x,v,i,id)->{if(!started){startPlan();return;}openJuz(i);});bottomNav();
+        list.setOnItemClickListener((x,v,i,id)->{if(!started){startPlan();return;}openJuz(i);});bottomNav();if(ads!=null)ads.attachBanner(root);
     }
     void progressPage(){
         captureReadingPosition();save();readerGeneration++;restoringReading=false;screen="progress";base();header(tr("My reading progress","تقدم القراءة"),true);
@@ -436,7 +436,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         block(heading(tr("Last 7 days","آخر ٧ أيام"),18));
         Calendar day=Calendar.getInstance();java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US);
         for(int i=0;i<7;i++){String date=fmt.format(day.getTime());int count=prefs.getStringSet("read_"+date,Collections.emptySet()).size();block(item(num(count),i==0?tr("Today","اليوم"):date,tr("Verses marked read","الآيات المقروءة")));day.add(Calendar.DAY_OF_YEAR,-1);}
-        root=outer;bottomNav();
+        root=outer;bottomNav();if(ads!=null)ads.attachBanner(root);
     }
     void reminderSettings(){
         LinearLayout panel=vertical();panel.setPadding(dp(16),dp(8),dp(16),dp(8));
