@@ -1,0 +1,100 @@
+"""Isolated emulator with Google demo units. Never tap ad content."""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+pkg="com.lauraapps.quranlargefont.preview"
+def adb(*args):
+    return subprocess.check_output(["adb",*args],text=True,timeout=45)
+
+def logs():
+    return adb("logcat","-d","-s","QuranAds:D")
+
+def wait(*keys,seconds=25):
+    for _ in range(seconds):
+        data=logs()
+        if any(key in data for key in keys):return data
+        time.sleep(1)
+    raise AssertionError((keys,logs()))
+
+def start():
+    adb("shell","am","force-stop",pkg)
+    adb("logcat","-c")
+    adb("shell","am","start","-W","-n",pkg+"/com.lauraapps.quranlargefont.MainActivity")
+
+def shot(name):
+    with open("qa-"+name+".png","wb") as out:
+        subprocess.run(["adb","exec-out","screencap","-p"],stdout=out,check=True,timeout=30)
+
+def tap(label):
+    for _ in range(6):
+        try:
+            adb("shell","uiautomator","dump","/sdcard/ui.xml")
+            tree=ET.fromstring(adb("shell","cat","/sdcard/ui.xml"))
+        except (subprocess.SubprocessError,ET.ParseError):continue
+        for node in tree.iter("node"):
+            if node.get("package")!=pkg:continue
+            if node.get("content-desc")!=label and node.get("text")!=label:continue
+            x,y,r,b=map(int,re.findall(r"-?\d+",node.get("bounds")))
+            adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
+            time.sleep(1)
+            return
+        time.sleep(1)
+    raise AssertionError("Missing "+label)
+
+def dismiss():
+    time.sleep(7)
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    time.sleep(2)
+
+time.sleep(20)
+adb("shell","wm","dismiss-keyguard")
+adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
+try:
+    start()
+    if "app_open impression" in wait("app_open impression","section home"):
+        shot("opening")
+        dismiss()
+    wait("section home")
+    wait("banner impression")
+    shot("home")
+    if "native impression" not in logs():
+        adb("shell","input","swipe","480","1250","480","720","550")
+    wait("native impression")
+    shot("native")
+    wait("interstitial loaded")
+    time.sleep(10)
+    tap("Quran")
+    wait("section catalog")
+    shot("catalog")
+    tap("Plan")
+    wait("section plan")
+    assert logs().count("banner requesting")==1,logs()
+    tap("Progress")
+    wait("interstitial impression")
+    shot("interstitial")
+    dismiss()
+    wait("section progress")
+    assert logs().count("interstitial impression")==1
+    assert logs().count("banner requesting")==1
+    print("PASS one banner request across four sections, native and interstitial",logs(),flush=True)
+    adb("shell","am","force-stop",pkg)
+    adb("shell","cmd","connectivity","airplane-mode","enable")
+    adb("shell","svc","wifi","disable")
+    adb("shell","svc","data","disable")
+    time.sleep(4)
+    start()
+    wait("section home",seconds=6)
+    assert "requesting" not in logs()
+    tap("CONTINUE READING")
+    wait("section reader")
+    shot("offline")
+    assert "impression" not in logs()
+    print("PASS offline home and reader",logs(),flush=True)
+finally:
+    print(logs(),flush=True)
+    shot("last")
+    adb("shell","cmd","connectivity","airplane-mode","disable")
+    adb("shell","svc","wifi","enable")
+    adb("shell","svc","data","enable")

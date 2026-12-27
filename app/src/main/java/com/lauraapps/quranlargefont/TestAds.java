@@ -18,21 +18,54 @@ final class TestAds {
     private final MainActivity a;
     private AppOpenAd openAd;
     private boolean openLoading,nativeLoading,foreground,nativeImpressed;
-    private boolean nativeNear(){return nativeSlot!=null;}
-    private final int[] nativeLocation=new int[2];
+    private final android.graphics.Rect visibleArea=new android.graphics.Rect();
+    private boolean nativeVisible(){
+        return nativeSlot!=null&&nativeSlot.isShown()&&nativeSlot.isAttachedToWindow()
+                &&nativeSlot.getGlobalVisibleRect(visibleArea)&&visibleArea.height()>=a.dp(24);
+    }
     private final ViewTreeObserver.OnScrollChangedListener scrollListener=()->loadNative();
     private long openLoaded,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt;
     private int fullFailures,openFailures,nativeFailures;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private long now(){return SystemClock.elapsedRealtime();}
     private long retry(int failures){return Math.min(300000L,30000L*(1L<<Math.min(4,Math.max(0,failures-1))));}
+    private android.net.ConnectivityManager connectivity;
+    private final android.net.ConnectivityManager.NetworkCallback network=new android.net.ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(android.net.Network network){
+            handler.post(()->{
+                if(dead||!foreground||!online())return;
+                requestConsent();
+                preloadOpen();
+                if(!startupPending){preload();loadBanner();loadNative();}
+            });
+        }
+    };
     private boolean online(){android.net.ConnectivityManager cm=(android.net.ConnectivityManager)a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);return cm!=null&&cm.getActiveNetwork()!=null;}
     private boolean canLoad(){return ready&&!dead&&foreground&&online()&&(BuildConfig.DEBUG||(consent!=null&&consent.canRequestAds()&&!consentBusy));}
-    private void log(String format,String event){states.put(format,event);android.util.Log.d("QuranAds",format+" "+event);}
-    String diagnostics(){return "Banner: "+states.getOrDefault("banner","pending")+"\nInterstitial: "+states.getOrDefault("interstitial","pending")+"\nNative: "+states.getOrDefault("native","pending")+"\nApp Open: "+states.getOrDefault("app_open","pending");}
+    // Local session counters. No reading activity, identifiers or network analytics.
+    private final java.util.Map<String,int[]> counts=new java.util.LinkedHashMap<>();
+    private void log(String format,String event){
+        if(!BuildConfig.DEBUG)return;
+        int[] row=counts.computeIfAbsent(format,key->new int[4]);
+        if(event.equals("requesting"))row[0]++;
+        else if(event.equals("loaded"))row[1]++;
+        else if(event.equals("impression"))row[2]++;
+        else if(event.startsWith("failed"))row[3]++;
+        states.put(format,event);
+        android.util.Log.d("QuranAds",format+" "+event);
+    }
+    String diagnostics(){
+        StringBuilder summary=new StringBuilder("Session · Requests / Loads / Impressions / Errors");
+        for(String format:new String[]{"banner","native","interstitial","app_open"}){
+            summary.append("\n\n").append(format).append(" · ").append(states.getOrDefault(format,"pending"));
+            int[] c=counts.getOrDefault(format,new int[4]);
+            summary.append("\n").append(c[0]).append(" / ").append(c[1]).append(" / ").append(c[2]).append(" / ").append(c[3]);
+        }
+        return summary.toString();
+    }
     private boolean ready,dead,loading,showing,initialized,consentStarted,consentBusy;
     private ConsentInformation consent;
-    private int generation,transitions;
+    private int consentEpoch,transitions;
     private long lastShow=-10000L;
     private static final long TEST_GAP=10000L;
     private static final long INTERSTITIAL_GAP=60000L;
@@ -48,6 +81,11 @@ final class TestAds {
     private FrameLayout bannerSlot,nativeSlot;
     TestAds(MainActivity activity){
         a=activity;
+        connectivity=a.getSystemService(android.net.ConnectivityManager.class);
+        if(connectivity!=null){
+            try{connectivity.registerDefaultNetworkCallback(network);}
+            catch(RuntimeException unavailable){connectivity=null;}
+        }
         if(BuildConfig.DEBUG)initAds();
         else consent=UserMessagingPlatform.getConsentInformation(a);
     }
@@ -59,7 +97,7 @@ final class TestAds {
         }));
     }
     private void requestConsent(){
-        if(BuildConfig.DEBUG||consentStarted||dead||!foreground)return;
+        if(BuildConfig.DEBUG||consentStarted||dead||!foreground||!online())return;
         consentStarted=true;consentBusy=true;
         consent.requestConsentInfoUpdate(a,new ConsentRequestParameters.Builder().build(),()->{
             if(dead)return;
@@ -69,39 +107,98 @@ final class TestAds {
     private void consentFinished(){
         if(dead)return;consentBusy=false;
         if(consent.canRequestAds()){initAds();preloadOpen();preload();loadBanner();loadNative();}
-        else finishStartup();
+        else {consentStarted=false;finishStartup();}
     }
     boolean privacyRequired(){return consent!=null&&consent.getPrivacyOptionsRequirementStatus()==ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;}
     void privacyOptions(){
         if(consent==null||dead)return;
-        consentBusy=true;clearScreen();full=null;openAd=null;
+        consentBusy=true;consentEpoch++;
+        clearScreen();disposeBanner();disposeNative();full=null;openAd=null;
+        loading=false;openLoading=false;nativeLoading=false;
         UserMessagingPlatform.showPrivacyOptionsForm(a,error->{if(dead)return;consentFinished();a.refresh();});
     
     }
+    private long bannerLoaded;
+    private int bannerWidth;
+    private boolean bannerActive;
+    private final Runnable retryBanner=this::loadBanner;
+    private void disposeBanner(){
+        AdView old=banner;
+        banner=null;bannerLoaded=0;bannerWidth=0;
+        if(old!=null){
+            if(old.getParent() instanceof ViewGroup)((ViewGroup)old.getParent()).removeView(old);
+            old.destroy();
+        }
+    }
+    private void disposeNative(){
+        if(nativeAd!=null)nativeAd.destroy();
+        nativeAd=null;nativeImpressed=false;
+    }
     void clearScreen(){
-        generation++;
-        if(banner!=null){banner.destroy();banner=null;}
-        // Keep one native object for its next eligible placement, up to one hour.
-        if(nativeSlot!=null){if(nativeSlot.getViewTreeObserver().isAlive())nativeSlot.getViewTreeObserver().removeOnScrollChangedListener(scrollListener);nativeSlot.removeAllViews();}
-        if(nativeImpressed&&nativeAd!=null){nativeAd.destroy();nativeAd=null;nativeImpressed=false;}
-        bannerSlot=null;nativeSlot=null;
+        // A single adaptive view follows eligible sections within this activity.
+        bannerActive=false;
+        if(banner!=null)banner.pause();
+        if(bannerSlot!=null&&bannerSlot.getParent() instanceof ViewGroup)
+            ((ViewGroup)bannerSlot.getParent()).removeView(bannerSlot);
+        if(nativeSlot!=null){
+            ViewTreeObserver observer=nativeSlot.getViewTreeObserver();
+            if(observer.isAlive())observer.removeOnScrollChangedListener(scrollListener);
+            nativeSlot.removeAllViews();
+        }
+        if(nativeImpressed)disposeNative();
+        nativeSlot=null;
+        if(BuildConfig.DEBUG)android.util.Log.d("QuranAds","section "+a.screen);
     }
     void attachBanner(LinearLayout parent){
-        bannerSlot=new FrameLayout(a);bannerSlot.setVisibility(View.GONE);
-        parent.addView(bannerSlot,new LinearLayout.LayoutParams(-1,-2));loadBanner();
+        if(bannerSlot==null){
+            bannerSlot=new FrameLayout(a);
+            bannerSlot.setVisibility(View.GONE);
+            bannerSlot.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                if(r-l!=or-ol)loadBanner();
+            });
+        }
+        bannerActive=true;
+        parent.addView(bannerSlot,new LinearLayout.LayoutParams(-1,-2));
+        parent.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(bannerSlot!=null&&bannerSlot.getParent()==v)loadBanner();
+        });
+        if(banner!=null&&foreground)banner.resume();
+        parent.post(this::loadBanner);
     }
     private void loadBanner(){
-        if(!canLoad()||bannerSlot==null||banner!=null||now()<bannerRetry)return;
-        final FrameLayout slot=bannerSlot;final int g=generation;
-        // Reserve the actual adaptive size only when an ad is available.
-        int width=Math.max(1,(int)(a.getResources().getDisplayMetrics().widthPixels/a.getResources().getDisplayMetrics().density)-40);
-        AdView view=new AdView(a);banner=view;view.setAdUnitId(BANNER);
+        if(!bannerActive||bannerSlot==null||!canLoad()||showing)return;
+        if(!(bannerSlot.getParent() instanceof ViewGroup))return;
+        ViewGroup parent=(ViewGroup)bannerSlot.getParent();
+        int pixels=parent.getWidth()-parent.getPaddingLeft()-parent.getPaddingRight();
+        int width=(int)(pixels/a.getResources().getDisplayMetrics().density);
+        if(width<1)return;
+        if(banner!=null){
+            if(bannerWidth==width&&(bannerLoaded==0||now()-bannerLoaded<3600000L))return;
+            disposeBanner();
+        }
+        if(now()<bannerRetry)return;
+        bannerSlot.setVisibility(View.GONE);
+        AdView view=new AdView(a);banner=view;bannerWidth=width;
+        view.setAdUnitId(BANNER);
         view.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(a,width));
-        slot.addView(view,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        bannerSlot.addView(view,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         view.setAdListener(new AdListener(){
-            @Override public void onAdLoaded(){if(!dead&&g==generation&&slot==bannerSlot)slot.setVisibility(View.VISIBLE);log("banner","loaded");}
-            @Override public void onAdImpression(){log("banner","impression");}
-            @Override public void onAdFailedToLoad(LoadAdError error){if(g==generation&&slot==bannerSlot){slot.setVisibility(View.GONE);bannerRetry=now()+60000;view.destroy();banner=null;slot.removeAllViews();handler.postDelayed(()->{if(g==generation)loadBanner();},60000);}log("banner","failed "+error.getCode());}
+            @Override public void onAdLoaded(){
+                if(dead||view!=banner)return;
+                bannerLoaded=now();bannerRetry=0;
+                bannerSlot.setVisibility(View.VISIBLE);
+                log("banner","loaded");
+            }
+            @Override public void onAdImpression(){if(view==banner)log("banner","impression");}
+            @Override public void onAdFailedToLoad(LoadAdError error){
+                if(dead||view!=banner)return;
+                bannerSlot.setVisibility(View.GONE);
+                bannerRetry=now()+60000;
+                disposeBanner();
+                handler.removeCallbacks(retryBanner);
+                handler.postDelayed(retryBanner,60000);
+                log("banner","failed "+error.getCode());
+            }
         });
         log("banner","requesting");view.loadAd(new AdRequest.Builder().build());
     }
@@ -110,20 +207,20 @@ final class TestAds {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(12),0,a.dp(12));
         parent.addView(nativeSlot,lp);nativeSlot.getViewTreeObserver().addOnScrollChangedListener(scrollListener);nativeSlot.post(()->loadNative());nativeSlot.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->loadNative());
     }
-    void retryVisible(){if(dead||!BuildConfig.DEBUG)return;nativeRetry=0;openRetry=0;fullRetry=0;loadNative();preloadOpen();preload();}
+    void retryVisible(){if(dead||!BuildConfig.DEBUG)return;nativeRetry=0;openRetry=0;fullRetry=0;bannerRetry=0;loadBanner();loadNative();preloadOpen();preload();}
     private void loadNative(){
-        if(!canLoad()||nativeSlot==null)return;
-        if(nativeAd!=null&&nativeSlot.getChildCount()>0)return;
+        if(nativeSlot==null||nativeSlot.getChildCount()>0||nativeLoading||showing)return;
+        if(!nativeVisible()||!canLoad())return;
         if(nativeAd!=null&&now()-nativeLoaded<3600000L){renderNative(nativeAd);return;}
         if(nativeAd!=null){nativeAd.destroy();nativeAd=null;}
-        if(nativeLoading||now()<nativeRetry)return;nativeLoading=true;log("native","requesting");
+        if(nativeLoading||now()<nativeRetry)return;final int epoch=consentEpoch;nativeLoading=true;log("native","requesting");
         new AdLoader.Builder(a,NATIVE).forNativeAd(ad->{
-            nativeLoading=false;if(dead){ad.destroy();return;}
+            if(dead||epoch!=consentEpoch){ad.destroy();return;}nativeLoading=false;
             if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;nativeImpressed=false;nativeLoaded=now();nativeFailures=0;log("native","loaded");
-            if(nativeSlot!=null)renderNative(ad);
+            if(nativeVisible()&&canLoad()&&!showing)renderNative(ad);
         }).withAdListener(new AdListener(){
-            @Override public void onAdImpression(){nativeImpressed=true;log("native","impression");}
-            @Override public void onAdFailedToLoad(LoadAdError e){nativeLoading=false;nativeRetry=now()+retry(++nativeFailures);log("native","failed "+e.getCode()+" "+e.getMessage());handler.postDelayed(()->loadNative(),Math.max(0,nativeRetry-now()));}
+            @Override public void onAdImpression(){if(dead||epoch!=consentEpoch)return;nativeImpressed=true;log("native","impression");}
+            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;nativeLoading=false;nativeRetry=now()+retry(++nativeFailures);log("native","failed "+e.getCode()+" "+e.getMessage());handler.postDelayed(()->loadNative(),Math.max(0,nativeRetry-now()));}
         }).withNativeAdOptions(new NativeAdOptions.Builder().build()).build().loadAd(new AdRequest.Builder().build());
     }
     private void renderNative(NativeAd ad){
@@ -146,9 +243,10 @@ final class TestAds {
     private void preload(){
         if(full!=null&&now()-fullLoaded>=3600000L)full=null;
         if(!canLoad()||loading||full!=null||now()<fullRetry)return;loading=true;log("interstitial","requesting");
+        final int epoch=consentEpoch;
         InterstitialAd.load(a,INTERSTITIAL,new AdRequest.Builder().build(),new InterstitialAdLoadCallback(){
-            @Override public void onAdLoaded(InterstitialAd ad){loading=false;if(!dead){full=ad;fullLoaded=now();fullFailures=0;log("interstitial","loaded");}}
-            @Override public void onAdFailedToLoad(LoadAdError e){loading=false;full=null;fullRetry=now()+retry(++fullFailures);log("interstitial","failed "+e.getCode()+" "+e.getMessage());handler.postDelayed(()->preload(),Math.max(0,fullRetry-now()));}
+            @Override public void onAdLoaded(InterstitialAd ad){if(dead||epoch!=consentEpoch)return;loading=false;if(!dead){full=ad;fullLoaded=now();fullFailures=0;log("interstitial","loaded");}}
+            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;loading=false;full=null;fullRetry=now()+retry(++fullFailures);log("interstitial","failed "+e.getCode()+" "+e.getMessage());handler.postDelayed(()->preload(),Math.max(0,fullRetry-now()));}
         });
     }
     // Only explicit navigation between non-reader sections; never delay reading.
@@ -162,7 +260,7 @@ final class TestAds {
             private void finish(){if(done)return;done=true;showing=false;if(!dead&&!a.isFinishing()){action.run();preload();}}
             @Override public void onAdImpression(){lastInterstitial=now();log("interstitial","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
-            @Override public void onAdFailedToShowFullScreenContent(AdError e){finish();}
+            @Override public void onAdFailedToShowFullScreenContent(AdError e){log("interstitial","failed show "+e.getCode());finish();}
         });
         try{ad.show(a);}catch(RuntimeException e){showing=false;action.run();preload();}
     }
@@ -170,23 +268,25 @@ final class TestAds {
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
         if(!canLoad()||openLoading||openAd!=null||now()<openRetry)return;
         openLoading=true;log("app_open","requesting");
+        final int epoch=consentEpoch;
         AppOpenAd.load(a,APP_OPEN,new AdRequest.Builder().build(),new AppOpenAd.AppOpenAdLoadCallback(){
-            @Override public void onAdLoaded(AppOpenAd ad){openLoading=false;if(!dead){openAd=ad;openLoaded=now();openFailures=0;log("app_open","loaded");if(startupPending&&foreground&&now()<=startupDeadline)showOpen();}}
-            @Override public void onAdFailedToLoad(LoadAdError e){openLoading=false;openRetry=now()+retry(++openFailures);log("app_open","failed "+e.getCode()+" "+e.getMessage());if(startupPending)finishStartup();handler.postDelayed(()->preloadOpen(),Math.max(0,openRetry-now()));}
+            @Override public void onAdLoaded(AppOpenAd ad){if(dead||epoch!=consentEpoch)return;openLoading=false;if(!dead){openAd=ad;openLoaded=now();openFailures=0;log("app_open","loaded");if(startupPending&&foreground&&now()<=startupDeadline)showOpen();}}
+            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;openLoading=false;openRetry=now()+retry(++openFailures);log("app_open","failed "+e.getCode()+" "+e.getMessage());if(startupPending)finishStartup();handler.postDelayed(()->preloadOpen(),Math.max(0,openRetry-now()));}
         });
     }
     private void showOpen(){
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
+        if(startupPending&&now()>startupDeadline){if(!showing)finishStartup();return;}
         if(dead||!canLoad()||!foreground||showing||openAd==null||(!startupPending&&!"home".equals(a.screen))||(!startupPending&&now()-lastShow<TEST_GAP))return;
         AppOpenAd ad=openAd;openAd=null;showing=true;lastShow=now();transitions=0;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
-            private void finish(){if(done)return;done=true;showing=false;finishStartup();preloadOpen();}
+            private void finish(){if(done)return;done=true;showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
             @Override public void onAdImpression(){log("app_open","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
-            @Override public void onAdFailedToShowFullScreenContent(AdError e){finish();}
+            @Override public void onAdFailedToShowFullScreenContent(AdError e){log("app_open","failed show "+e.getCode());finish();}
         });
-        try{ad.show(a);}catch(RuntimeException e){showing=false;finishStartup();preloadOpen();}
+        try{ad.show(a);}catch(RuntimeException e){showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
     }
     void startCold(Runnable done){startupPending=true;startupDone=done;startupDeadline=now()+8000;log("app_open","startup waiting");handler.postDelayed(()->{if(startupPending&&!showing){log("app_open","startup timeout");finishStartup();}},8000);if(openAd!=null&&foreground)showOpen();else preloadOpen();}
     private void finishStartup(){if(!startupPending)return;startupPending=false;Runnable done=startupDone;startupDone=null;if(!dead&&done!=null)done.run();if(!dead){preload();loadBanner();loadNative();}}
@@ -194,11 +294,16 @@ final class TestAds {
     boolean isStarting(){return startupPending;}
     void pause(){foreground=false;backgroundAt=now();if(banner!=null)banner.pause();}
     void resume(){
-        foreground=true;requestConsent();if(banner!=null)banner.resume();
+        foreground=true;requestConsent();if(bannerActive&&banner!=null)banner.resume();
         boolean returning=!firstResume&&backgroundAt>0&&now()-backgroundAt>=1000;
         firstResume=false;backgroundAt=0;if((returning||startupPending)&&!showing)showOpen();
         if(startupPending&&!online()){finishStartup();return;}
         preloadOpen();if(!startupPending){preload();loadBanner();loadNative();}
     }
-    void destroy(){dead=true;handler.removeCallbacksAndMessages(null);clearScreen();if(nativeAd!=null){nativeAd.destroy();nativeAd=null;}full=null;openAd=null;}
+    void destroy(){
+        dead=true;
+        if(connectivity!=null)connectivity.unregisterNetworkCallback(network);
+        handler.removeCallbacksAndMessages(null);
+        clearScreen();disposeBanner();disposeNative();bannerSlot=null;full=null;openAd=null;
+    }
 }
