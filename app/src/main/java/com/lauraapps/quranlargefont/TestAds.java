@@ -13,7 +13,7 @@ import com.google.android.gms.ads.nativead.*;
 final class TestAds {
     private static final String BANNER=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9214589741":"ca-app-pub-2506564165861733/3502133751";
     private static final String INTERSTITIAL=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/1033173712":"ca-app-pub-2506564165861733/3507158130";
-    private static final String NATIVE=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/1044960115":"ca-app-pub-2506564165861733/1071411538";
+    private static final String NATIVE=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/2247696110":"ca-app-pub-2506564165861733/1071411538";
     private static final String APP_OPEN=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9257395921":"ca-app-pub-2506564165861733/1734911467";
     private final MainActivity a;
     private AppOpenAd openAd;
@@ -21,7 +21,7 @@ final class TestAds {
     private final android.graphics.Rect visibleArea=new android.graphics.Rect();
     private boolean nativeVisible(){
         return nativeSlot!=null&&nativeSlot.isShown()&&nativeSlot.isAttachedToWindow()
-                &&nativeSlot.getGlobalVisibleRect(visibleArea)&&visibleArea.height()>=a.dp(24);
+                &&nativeSlot.getGlobalVisibleRect(visibleArea)&&visibleArea.height()>=a.dp(3);
     }
     private final ViewTreeObserver.OnScrollChangedListener scrollListener=()->loadNative();
     private long openLoaded,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt;
@@ -203,8 +203,8 @@ final class TestAds {
         log("banner","requesting");view.loadAd(new AdRequest.Builder().build());
     }
     void attachNative(LinearLayout parent){
-        nativeSlot=new FrameLayout(a);nativeSlot.setMinimumHeight(a.dp(48));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(12),0,a.dp(12));
+        nativeSlot=new FrameLayout(a);nativeSlot.setMinimumHeight(a.dp(4));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(3),0,a.dp(3));
         parent.addView(nativeSlot,lp);nativeSlot.getViewTreeObserver().addOnScrollChangedListener(scrollListener);nativeSlot.post(()->loadNative());nativeSlot.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->loadNative());
     }
     void retryVisible(){if(dead||!BuildConfig.DEBUG)return;nativeRetry=0;openRetry=0;fullRetry=0;bannerRetry=0;loadBanner();loadNative();preloadOpen();preload();}
@@ -213,7 +213,10 @@ final class TestAds {
         if(!nativeVisible()||!canLoad())return;
         if(nativeAd!=null&&now()-nativeLoaded<3600000L){renderNative(nativeAd);return;}
         if(nativeAd!=null){nativeAd.destroy();nativeAd=null;}
-        if(nativeLoading||now()<nativeRetry)return;final int epoch=consentEpoch;nativeLoading=true;log("native","requesting");
+        if(now()<nativeRetry)return;
+        final int epoch=consentEpoch;
+        nativeLoading=true;
+        log("native","requesting");
         new AdLoader.Builder(a,NATIVE).forNativeAd(ad->{
             if(dead||epoch!=consentEpoch){ad.destroy();return;}nativeLoading=false;
             if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;nativeImpressed=false;nativeLoaded=now();nativeFailures=0;log("native","loaded");
@@ -229,7 +232,16 @@ final class TestAds {
             LinearLayout box=a.vertical();box.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));box.setBackground(a.outlined(a.card,a.border(),16));
             TextView attribution=a.label(a.tr("Advertisement","إعلان"),13,a.muted);
             box.addView(attribution);
-            TextView title=a.heading(ad.getHeadline()==null?"":ad.getHeadline(),18);box.addView(title);view.setHeadlineView(title);
+            LinearLayout header=a.horizontal();
+            if(ad.getIcon()!=null&&ad.getIcon().getDrawable()!=null){
+                ImageView icon=new ImageView(a);
+                icon.setImageDrawable(ad.getIcon().getDrawable());
+                header.addView(icon,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));
+                view.setIconView(icon);
+            }
+            TextView title=a.heading(ad.getHeadline()==null?"":ad.getHeadline(),18);
+            header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            box.addView(header);view.setHeadlineView(title);
             MediaView media=new MediaView(a);box.addView(media,new LinearLayout.LayoutParams(-1,a.dp(120)));view.setMediaView(media);
             if(ad.getMediaContent()!=null)media.setMediaContent(ad.getMediaContent());else media.setVisibility(View.GONE);
             TextView body=a.label(ad.getBody()==null?"":ad.getBody(),16,a.fg);box.addView(body);view.setBodyView(body);if(ad.getBody()==null)body.setVisibility(View.GONE);
