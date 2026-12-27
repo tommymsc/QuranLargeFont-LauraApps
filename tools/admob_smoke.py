@@ -77,7 +77,7 @@ try:
     shot("home")
     if "native impression" not in logs():
         adb("shell","input","swipe","480","1250","480","720","550")
-    wait("native impression")
+    wait("native impression",seconds=115)
     shot("native")
     wait("interstitial loaded")
     time.sleep(10)
@@ -110,6 +110,7 @@ try:
     print("PASS offline home and reader",logs(),flush=True)
 finally:
     print(logs(),flush=True)
+    print(adb("logcat","-d","-s","Ads:W","AndroidRuntime:E")[-3000:],flush=True)
     shot("last")
     adb("shell","cmd","connectivity","airplane-mode","disable")
     adb("shell","svc","wifi","enable")
