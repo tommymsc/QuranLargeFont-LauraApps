@@ -43,10 +43,26 @@ def tap(label):
         time.sleep(1)
     raise AssertionError("Missing "+label)
 
-def dismiss():
+def dismiss(target):
     time.sleep(7)
-    adb("shell","input","keyevent","KEYCODE_BACK")
-    time.sleep(2)
+    for _ in range(4):
+        if target in logs():return
+        try:
+            adb("shell","uiautomator","dump","/sdcard/ui.xml")
+            tree=ET.fromstring(adb("shell","cat","/sdcard/ui.xml"))
+        except (subprocess.SubprocessError,ET.ParseError):continue
+        # Only use SDK dismissal controls on the demo application.
+        for n in tree.iter("node"):
+            if n.get("package")!=pkg:continue
+            if not any(n.get(k,"").strip().lower() in ("continue to app","close","close ad","dismiss","close interstitial ad") for k in ("text","content-desc")):continue
+            x,y,r,b=map(int,re.findall(r"-?\d+",n.get("bounds")))
+            if target in logs():return
+            adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
+            break
+        else:
+            print("Dismiss controls",[(n.get("text"),n.get("content-desc")) for n in tree.iter("node") if n.get("text") or n.get("content-desc")][:14],flush=True)
+            adb("shell","input","keyevent","KEYCODE_BACK")
+        time.sleep(2)
 
 time.sleep(20)
 adb("shell","wm","dismiss-keyguard")
@@ -55,7 +71,7 @@ try:
     start()
     if "app_open impression" in wait("app_open impression","section home"):
         shot("opening")
-        dismiss()
+        dismiss("section home")
     wait("section home")
     wait("banner impression")
     shot("home")
@@ -74,7 +90,7 @@ try:
     tap("Progress")
     wait("interstitial impression")
     shot("interstitial")
-    dismiss()
+    dismiss("section progress")
     wait("section progress")
     assert logs().count("interstitial impression")==1
     assert logs().count("banner requesting")==1
