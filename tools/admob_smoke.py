@@ -51,6 +51,12 @@ def dismiss(target):
             adb("shell","uiautomator","dump","/sdcard/ui.xml")
             tree=ET.fromstring(adb("shell","cat","/sdcard/ui.xml"))
         except (subprocess.SubprocessError,ET.ParseError):continue
+        if any(n.get("text","").replace("’","'") in ("Pixel Launcher isn't responding","Quickstep isn't responding") for n in tree.iter("node")):
+            close=next(n for n in tree.iter("node") if n.get("resource-id")=="android:id/aerr_close")
+            x,y,r,b=map(int,re.findall(r"-?\d+",close.get("bounds")))
+            adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
+            time.sleep(2)
+            continue
         # Only use SDK dismissal controls on the demo application.
         for n in tree.iter("node"):
             if n.get("package")!=pkg:continue
@@ -77,7 +83,10 @@ try:
     shot("home")
     if "native impression" not in logs():
         adb("shell","input","swipe","480","1250","480","720","550")
-    wait("native impression",seconds=115)
+    try:
+        wait("native impression",seconds=48)
+    except AssertionError:
+        print("Waiting for native recovery",flush=True)
     shot("native")
     wait("interstitial loaded")
     time.sleep(10)
@@ -94,7 +103,13 @@ try:
     wait("section progress")
     assert logs().count("interstitial impression")==1
     assert logs().count("banner requesting")==1
-    print("PASS one banner request across four sections, native and interstitial",logs(),flush=True)
+    print("PASS one banner request across four sections and interstitial",logs(),flush=True)
+    if "native impression" not in logs():
+        tap("Home")
+        try:wait("native impression",seconds=110)
+        except AssertionError:print(logs(),flush=True)
+    native_ok="native impression" in logs()
+    if native_ok:print("PASS native impression",flush=True)
     adb("shell","am","force-stop",pkg)
     adb("shell","cmd","connectivity","airplane-mode","enable")
     adb("shell","svc","wifi","disable")
@@ -108,6 +123,7 @@ try:
     shot("offline")
     assert "impression" not in logs()
     print("PASS offline home and reader",logs(),flush=True)
+    assert native_ok,"Missing native impression"
 finally:
     print(logs(),flush=True)
     print(adb("logcat","-d","-s","Ads:W","AndroidRuntime:E")[-3000:],flush=True)

@@ -13,7 +13,7 @@ import com.google.android.gms.ads.nativead.*;
 final class TestAds {
     private static final String BANNER=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9214589741":"ca-app-pub-2506564165861733/3502133751";
     private static final String INTERSTITIAL=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/1033173712":"ca-app-pub-2506564165861733/3507158130";
-    private static final String NATIVE=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/2247696110":"ca-app-pub-2506564165861733/1071411538";
+    private static final String NATIVE=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/1044960115":"ca-app-pub-2506564165861733/1071411538";
     private static final String APP_OPEN=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9257395921":"ca-app-pub-2506564165861733/1734911467";
     private final MainActivity a;
     private AppOpenAd openAd;
@@ -220,7 +220,7 @@ final class TestAds {
             if(nativeVisible()&&canLoad()&&!showing)renderNative(ad);
         }).withAdListener(new AdListener(){
             @Override public void onAdImpression(){if(dead||epoch!=consentEpoch)return;nativeImpressed=true;log("native","impression");}
-            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;nativeLoading=false;nativeRetry=now()+retry(++nativeFailures);log("native","failed "+e.getCode()+" "+e.getMessage());handler.postDelayed(()->loadNative(),Math.max(0,nativeRetry-now()));}
+            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;nativeLoading=false;nativeRetry=now()+retry(++nativeFailures);log("native","failed "+e.getCode()+" "+e.getMessage()+(BuildConfig.DEBUG?" "+e.toString():""));handler.postDelayed(()->loadNative(),Math.max(0,nativeRetry-now()));}
         }).withNativeAdOptions(new NativeAdOptions.Builder().build()).build().loadAd(new AdRequest.Builder().build());
     }
     private void renderNative(NativeAd ad){
@@ -246,7 +246,7 @@ final class TestAds {
         final int epoch=consentEpoch;
         InterstitialAd.load(a,INTERSTITIAL,new AdRequest.Builder().build(),new InterstitialAdLoadCallback(){
             @Override public void onAdLoaded(InterstitialAd ad){if(dead||epoch!=consentEpoch)return;loading=false;if(!dead){full=ad;fullLoaded=now();fullFailures=0;log("interstitial","loaded");}}
-            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;loading=false;full=null;fullRetry=now()+retry(++fullFailures);log("interstitial","failed "+e.getCode()+" "+e.getMessage());handler.postDelayed(()->preload(),Math.max(0,fullRetry-now()));}
+            @Override public void onAdFailedToLoad(LoadAdError e){if(dead||epoch!=consentEpoch)return;loading=false;full=null;fullRetry=now()+retry(++fullFailures);log("interstitial","failed "+e.getCode()+" "+e.getMessage()+(BuildConfig.DEBUG?" "+e.toString():""));handler.postDelayed(()->preload(),Math.max(0,fullRetry-now()));}
         });
     }
     // Only explicit navigation between non-reader sections; never delay reading.
