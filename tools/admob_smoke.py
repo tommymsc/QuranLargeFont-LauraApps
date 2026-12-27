@@ -88,10 +88,11 @@ try:
     except AssertionError:
         print("Waiting for native recovery",flush=True)
     shot("native")
-    wait("interstitial loaded")
+    assert "interstitial requesting" not in logs(),logs()
     time.sleep(10)
     tap("Quran")
     wait("section catalog")
+    wait("interstitial loaded")
     shot("catalog")
     tap("Plan")
     wait("section plan")
@@ -102,6 +103,7 @@ try:
     dismiss("section progress")
     wait("section progress")
     assert logs().count("interstitial impression")==1
+    assert logs().count("interstitial requesting")==1,logs()
     assert logs().count("banner requesting")==1
     print("PASS one banner request across four sections and interstitial",logs(),flush=True)
     if "native impression" not in logs():
@@ -129,6 +131,14 @@ try:
     shot("offline")
     assert "impression" not in logs()
     print("PASS offline home and reader",logs(),flush=True)
+    adb("shell","cmd","connectivity","airplane-mode","disable")
+    adb("shell","svc","wifi","enable")
+    adb("shell","svc","data","enable")
+    time.sleep(10)
+    assert "requesting" not in logs(),logs()
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    wait("banner impression",seconds=40)
+    print("PASS reconnection without interrupting reading",flush=True)
     if not native_ok:
         print("::warning::Native SDK did not return a demo impression. Check native logs before release.")
 finally:
