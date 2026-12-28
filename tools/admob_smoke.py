@@ -35,7 +35,7 @@ def tap(label):
         except (subprocess.SubprocessError,ET.ParseError):continue
         for node in tree.iter("node"):
             if node.get("package")!=pkg:continue
-            if label not in (node.get("content-desc"),node.get("text")):continue
+            if node.get("content-desc")!=label and (label in ("Quran","Plan","Progress","Home") or node.get("text")!=label):continue
             x,y,r,b=map(int,re.findall(r"-?\d+",node.get("bounds")))
             adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
             time.sleep(1)
@@ -85,6 +85,7 @@ def verify_reader():
     shot("contrast")
     tap("Full screen")
     shot("focus")
+    assert not any(n.get("text")=="Mark as read" for n in inspect_reader())
     tap("Auto-scroll")
     time.sleep(3)
     adb("shell","input","tap","540","810")
@@ -98,7 +99,6 @@ def verify_reader():
     assert any("4 / 7" in n.get("text","") for n in inspect_reader())
     start()
     wait("section home",seconds=7)
-    adb("shell","input","swipe","480","1220","480","800","460")
     time.sleep(1)
     tap("CONTINUE READING")
     assert any("4 / 7" in n.get("text","") for n in inspect_reader())
@@ -117,7 +117,7 @@ try:
     wait("banner impression")
     shot("home")
     if "native impression" not in logs():
-        adb("shell","input","swipe","480","1250","480","720","550")
+        adb("shell","input","swipe","480","1410","480","540","690")
     wait("native impression",seconds=65)
     assert "app_open impression" in logs(),logs()
     shot("native")
@@ -150,7 +150,6 @@ try:
     start()
     wait("section home",seconds=6)
     assert "requesting" not in logs()
-    adb("shell","input","swipe","480","1220","480","800","460")
     time.sleep(1)
     tap("CONTINUE READING")
     wait("section reader")

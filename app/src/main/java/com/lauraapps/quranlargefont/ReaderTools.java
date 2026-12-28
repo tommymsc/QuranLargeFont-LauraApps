@@ -10,7 +10,7 @@ import java.util.Arrays;
 
 final class ReaderTools {
     private final MainActivity a;
-    private final int lang;
+    private int lang;
     private TextView play, expand;
     private LinearLayout top, bottom, bar;
     private boolean running, focus;
@@ -48,6 +48,7 @@ final class ReaderTools {
         t.setGravity(Gravity.CENTER);t.setPadding(0,0,0,0);
     }
     void header(){
+        lang=Math.max(0,Arrays.asList(UiLanguage.CODES).indexOf(a.language));
         top=a.horizontal();
         top.addView(control(a.rtl()?"→":"←",a.tr("Go back","العودة إلى الشاشة السابقة"),a::goBack));
         LinearLayout mid=a.vertical();
@@ -72,7 +73,7 @@ final class ReaderTools {
         a.weighted(bar,control("A+",a.tr("Increase text size","تكبير الخط"),()->a.changeSize(4)));
         a.weighted(bar,control("Aa",settings(),this::options));
         play=control("▶",auto(),this::toggle);a.weighted(bar,play);
-        expand=control("↗",full(),()->focus(!focus));a.weighted(bar,expand);
+        expand=control("↗",full(),this::toggleFocus);a.weighted(bar,expand);
         a.block(bar);
         bottom=a.vertical();
         a.dailyStatus=a.label("",13,a.accent);line(a.dailyStatus);a.updateDailyStatus();
@@ -81,9 +82,16 @@ final class ReaderTools {
         a.root.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
         boolean compact=a.getResources().getConfiguration().screenHeightDp<480;
         if(compact)a.dailyStatus.setVisibility(View.GONE);
-        if(focus)focus(true);
+        if(focus)applyFocus(true);
     }
-    private void focus(boolean enable){
+    boolean focused(){return focus;}
+    private void toggleFocus(){
+        stop();
+        focus=!focus;
+        if(!focus)bars(false);
+        a.changeSize(0);
+    }
+    private void applyFocus(boolean enable){
         focus=enable;
         top.setVisibility(enable?View.GONE:View.VISIBLE);
         bottom.setVisibility(enable?View.GONE:View.VISIBLE);
@@ -109,7 +117,7 @@ final class ReaderTools {
     }
     boolean back(){
         if(!focus)return false;
-        stop();focus(false);return true;
+        toggleFocus();return true;
     }
 
     void reset(boolean leave){

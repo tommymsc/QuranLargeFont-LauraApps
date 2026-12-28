@@ -57,7 +57,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         surah=prefs.getInt("sura",1); ayah=prefs.getInt("aya",1);
         readingOffset=Math.min(0,prefs.getInt("readingOffset",0));
         if(b!=null){readerOrigin=b.getString("readerOrigin","home");activeJuz=b.getInt("activeJuz",-1);surah=b.getInt("sura",surah);ayah=b.getInt("aya",ayah);readingOffset=Math.min(0,b.getInt("readingOffset",readingOffset));}
-        try{load();loaded=true;if(b!=null && "reader".equals(b.getString("screen")))reader(surah,ayah,readingOffset);else if(ads!=null){screen="startup";base();block(heading(tr("The Holy Quran","القرآن الكريم"),28));block(label(tr("Preparing your reading…","جارٍ تجهيز القراءة…"),18,muted));ads.startCold(this::home);}else home();}
+        try{load();loaded=true;if(b!=null && "reader".equals(b.getString("screen"))){restoringReading=true;reader(surah,ayah,readingOffset);}else if(ads!=null){screen="startup";base();block(heading(tr("The Holy Quran","القرآن الكريم"),28));block(label(tr("Preparing your reading…","جارٍ تجهيز القراءة…"),18,muted));ads.startCold(this::home);}else home();}
         catch(Exception e){base();block(label(tr("Verified Quran data could not be loaded. Please reinstall a verified build.","تعذر تحميل نص القرآن الموثق. يرجى تثبيت نسخة موثقة."),20,fg));}
     }
     void load() throws Exception {
@@ -192,9 +192,6 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         captureReadingPosition();save();readerGeneration++;restoringReading=false;
         activeJuz=-1;screen="home";base();header(tr("The Holy Quran","القرآن الكريم"),false);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout outer=root;root=vertical();scroll.addView(root);
-        block(button("🌐 "+tr("Language","اللغة")+" · "+languageName(),this::chooseLanguage));
-        block(fontCard());
-        block(label(tr("Comfortable reading • Always offline","قراءة مريحة • دون إنترنت"),15,muted));
         LinearLayout resume=vertical();resume.setBackground(round(accent,20));resume.setPadding(dp(16),dp(15),dp(16),dp(15));
         int on=mode==1?Color.parseColor("#10251C"):Color.WHITE;
         resume.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{mode==1?0xFF9ED9B8:0xFF0B513E,mode==1?0xFFBEE8CF:0xFF168060}));
@@ -202,6 +199,9 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         resume.addView(label(tr("CONTINUE READING","تابع القراءة"),13,on));
         TextView t=label(name(surah),26,on);t.setTypeface(null,Typeface.BOLD);resume.addView(t);resume.addView(label(tr("Verse ","الآية ")+num(ayah),16,on));
         resume.setFocusable(true);resume.setOnClickListener(v->reader(surah,ayah,readingOffset));block(resume);
+        block(button("🌐 "+tr("Language","اللغة")+" · "+languageName(),this::chooseLanguage));
+        block(fontCard());
+        block(label(tr("Comfortable reading • Always offline","قراءة مريحة • دون إنترنت"),15,muted));
         if(ads!=null)ads.attachNative(root);
         block(planHero());
         block(goalCard());
@@ -224,10 +224,11 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         if(activeJuz>=0&&(ordinal(s,a)<juzStart(activeJuz)||ordinal(s,a)>=juzStart(activeJuz+1)))return;
         if(tools==null)tools=new ReaderTools(this);
         tools.stop();
-        if(!"reader".equals(screen))readerOrigin=screen;
+        if(!"reader".equals(screen)&&!restoringReading)readerOrigin=screen;
         surah=s;ayah=a;readingOffset=Math.min(0,offset);screen="reader";restoringReading=true;final int generation=++readerGeneration;save();base();tools.header();
         list=makeList();
         final ReaderTools currentTools=tools;
+        final boolean quiet=tools.focused();
         final ListView readingList=list;
         final int firstVerse=activeJuz>=0?Math.max(1,juzStart(activeJuz)-ordinal(s,1)+1):1;
         final int lastVerse=activeJuz>=0?Math.min(verses.get(s-1).size(),juzStart(activeJuz+1)-ordinal(s,1)):verses.get(s-1).size();
@@ -241,11 +242,11 @@ public class MainActivity extends androidx.activity.ComponentActivity {
             LinearLayout top=horizontal();top.addView(label(tr("Verse ","الآية ")+num(av),14,muted),new LinearLayout.LayoutParams(0,-2,1));
             TextView mark=button(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"),()->{});
             mark.setOnClickListener(v->{if(toggle(s,av)){mark.setText(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"));}});
-            top.addView(mark);box.addView(top);
+            if(!quiet)top.addView(mark);box.addView(top);
             TextView text=label(verses.get(s-1).get(av-1),size,fg);text.setTextSize(size);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
             text.setIncludeFontPadding(true);text.setTag("verseText");currentTools.style(text);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
             TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"),()->{});
-            read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"));updateDailyStatus();}});box.addView(read);
+            read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"));updateDailyStatus();}});if(!quiet)box.addView(read);
             LinearLayout wrap=vertical();wrap.setPadding(0,dp(4),0,dp(4));wrap.addView(box);return wrap;
         }});
         final int requestedOffset=readingOffset;
@@ -336,7 +337,10 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(tools!=null&&event.getActionMasked()==MotionEvent.ACTION_DOWN&&list!=null){
             android.graphics.Rect bounds=new android.graphics.Rect();
-            if(list.getGlobalVisibleRect(bounds)&&bounds.contains((int)event.getRawX(),(int)event.getRawY()))tools.stop();
+            int[] origin=new int[2];
+            list.getLocationOnScreen(origin);
+            bounds.set(origin[0],origin[1],origin[0]+list.getWidth(),origin[1]+list.getHeight());
+            if(bounds.contains((int)event.getRawX(),(int)event.getRawY()))tools.stop();
         }
         return super.dispatchTouchEvent(event);
     }
