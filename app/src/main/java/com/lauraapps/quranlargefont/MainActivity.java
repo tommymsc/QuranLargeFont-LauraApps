@@ -471,6 +471,10 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     @Override protected void onSaveInstanceState(Bundle b){
         captureReadingPosition();save();b.putString("readerOrigin",readerOrigin);b.putInt("activeJuz",activeJuz);b.putString("screen",screen);b.putInt("sura",surah);b.putInt("aya",ayah);b.putInt("readingOffset",readingOffset);super.onSaveInstanceState(b);
     }
+    @Override protected void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(ads!=null)ads.leavingHome();
+    }
     @Override protected void onPause(){
         if(ads!=null)ads.pause();
         captureReadingPosition();save();

@@ -32,7 +32,30 @@ final class TestAds {
     private final Runnable retryNative=this::loadNative;
     private final Runnable retryFull=this::preload;
     private final Runnable retryOpen=this::preloadOpen;
-    private long nextOpen;
+    private final android.content.SharedPreferences availability;
+    private boolean nativeDeferred;
+    // Only inventory state is persisted. Never record country, identity or reading activity.
+    private long nativeWait(){
+        long remaining=availability.getLong("until",0)-System.currentTimeMillis();
+        return remaining>0&&remaining<=3600000L?remaining:0;
+    }
+    private void noInventory(){
+        int misses=Math.min(4,availability.getInt("misses",0)+1);
+        long delay=Math.min(3600000L,600000L<<(misses-1));
+        availability.edit().putInt("misses",misses)
+                .putLong("until",System.currentTimeMillis()+delay).apply();
+        handler.removeCallbacks(retryNative);
+        nativeFailures=0;
+        log("native","failed no_fill wait_ms="+delay);
+        deferNative();
+    }
+    private void deferNative(){
+        if(nativeDeferred)return;
+        nativeDeferred=true;
+        // The existing footer is the only banner. No second view or replacement request.
+        if(nativeSlot!=null&&nativeSlot.getChildCount()==0)nativeSlot.setVisibility(View.GONE);
+        log("native","deferred");
+    }
     private long failure(String format,LoadAdError error,int failures,Runnable retry){
         handler.removeCallbacks(retry);
         String reason;
@@ -50,7 +73,7 @@ final class TestAds {
         if(BuildConfig.DEBUG)android.util.Log.d("QuranAds",error.toString());
         if(delay==0)return Long.MAX_VALUE;
         long deadline=now()+delay;
-        handler.postDelayed(retry,delay);
+        if(retry!=retryOpen)handler.postDelayed(retry,delay);
         return deadline;
     }
     private android.net.ConnectivityManager connectivity;
@@ -113,6 +136,7 @@ final class TestAds {
     private FrameLayout bannerSlot,nativeSlot;
     TestAds(MainActivity activity){
         a=activity;
+        availability=a.getSharedPreferences("native_availability",0);
         connectivity=a.getSystemService(android.net.ConnectivityManager.class);
         if(connectivity!=null){
             try{connectivity.registerDefaultNetworkCallback(network);registered=true;}
@@ -232,7 +256,7 @@ final class TestAds {
         log("banner","requesting");view.loadAd(new AdRequest.Builder().build());
     }
     void attachNative(LinearLayout parent){
-        parent.post(this::preloadOpen);
+        nativeDeferred=false;
         nativeSlot=new FrameLayout(a);nativeSlot.setMinimumHeight(a.dp(4));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(3),0,a.dp(3));
         parent.addView(nativeSlot,lp);nativeSlot.getViewTreeObserver().addOnScrollChangedListener(scrollListener);nativeSlot.post(()->loadNative());nativeSlot.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->loadNative());
@@ -240,15 +264,23 @@ final class TestAds {
     void retryVisible(){if(dead||!BuildConfig.DEBUG)return;nativeRetry=0;openRetry=0;fullRetry=0;bannerRetry=0;loadBanner();loadNative();preloadOpen();preload();}
     private void loadNative(){
         if(nativeSlot==null||nativeSlot.getChildCount()>0||nativeLoading||showing)return;
+        if(nativeDeferred)return;
+        if(nativeWait()>0){deferNative();return;}
         if(!nativeVisible()||!canLoad())return;
         if(nativeAd!=null&&now()-nativeLoaded<3600000L){renderNative(nativeAd);return;}
         if(nativeAd!=null){nativeAd.destroy();nativeAd=null;}
         if(now()<nativeRetry)return;
         final int epoch=consentEpoch;
+        if(BuildConfig.DEBUG&&a.getIntent().getBooleanExtra("qa_no_fill",false)){
+            log("native","simulated");
+            noInventory();
+            return;
+        }
         nativeLoading=true;
         log("native","requesting");
         new AdLoader.Builder(a,NATIVE).forNativeAd(ad->{
             if(dead||epoch!=consentEpoch){ad.destroy();return;}nativeLoading=false;
+            availability.edit().clear().apply();
             if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;nativeImpressed=false;nativeLoaded=now();nativeFailures=0;log("native","loaded");
             if(nativeVisible()&&canLoad()&&!showing)renderNative(ad);
         }).withAdListener(new AdListener(){
@@ -256,6 +288,11 @@ final class TestAds {
             @Override public void onAdFailedToLoad(LoadAdError e){
                 if(dead||epoch!=consentEpoch)return;
                 nativeLoading=false;
+                if(e.getCode()==AdRequest.ERROR_CODE_NO_FILL||
+                        e.getCode()==AdRequest.ERROR_CODE_MEDIATION_NO_FILL){
+                    noInventory();
+                    return;
+                }
                 nativeRetry=failure("native",e,++nativeFailures,retryNative);
             }
         }).withNativeAdOptions(new NativeAdOptions.Builder().build()).build().loadAd(new AdRequest.Builder().build());
@@ -288,8 +325,15 @@ final class TestAds {
     }
     private void preload(){
         if(full!=null&&now()-fullLoaded>=3600000L)full=null;
-        if(transitions<1||startupPending||showing||"reader".equals(a.screen))return;
-        if(!canLoad()||loading||full!=null||now()<fullRetry)return;loading=true;log("interstitial","requesting");
+        if(transitions<INTERSTITIAL_TRANSITIONS-1||startupPending||showing||"reader".equals(a.screen))return;
+        if(!canLoad()||loading||full!=null||now()<fullRetry)return;
+        long lead=lastInterstitial+INTERSTITIAL_GAP-10000L-now();
+        if(lead>0){
+            handler.removeCallbacks(retryFull);
+            handler.postDelayed(retryFull,lead);
+            return;
+        }
+        loading=true;log("interstitial","requesting");
         final int epoch=consentEpoch;
         InterstitialAd.load(a,INTERSTITIAL,new AdRequest.Builder().build(),new InterstitialAdLoadCallback(){
             @Override public void onAdLoaded(InterstitialAd ad){if(dead||epoch!=consentEpoch)return;loading=false;if(!dead){full=ad;fullLoaded=now();fullFailures=0;log("interstitial","loaded");}}
@@ -316,13 +360,15 @@ final class TestAds {
         try{ad.show(a);}catch(RuntimeException e){showing=false;action.run();preload();}
     }
     private void preloadOpen(){
+        if(startupPending)requestOpen();
+    }
+    // Android signals a deliberate departure before onPause. Never wait on return.
+    void leavingHome(){
+        if(!startupPending&&!showing&&"home".equals(a.screen)&&!a.isFinishing())requestOpen();
+    }
+    private void requestOpen(){
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
-        if(showing||(!startupPending&&!"home".equals(a.screen)))return;
-        if(!startupPending&&now()<nextOpen){
-            handler.removeCallbacks(retryOpen);
-            handler.postDelayed(retryOpen,Math.max(1,nextOpen-now()));
-            return;
-        }
+        if(showing)return;
         if(!canLoad()||openLoading||openAd!=null||now()<openRetry)return;
         openLoading=true;log("app_open","requesting");
         final int epoch=consentEpoch;
@@ -340,7 +386,6 @@ final class TestAds {
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
         if(startupPending&&now()>startupDeadline){if(!showing)finishStartup();return;}
         if(dead||!canLoad()||!foreground||showing||openAd==null||(!startupPending&&!"home".equals(a.screen))||(!startupPending&&now()-lastShow<TEST_GAP))return;
-        nextOpen=now()+20000;
         AppOpenAd ad=openAd;openAd=null;showing=true;lastShow=now();transitions=0;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;

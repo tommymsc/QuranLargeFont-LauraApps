@@ -18,10 +18,10 @@ def wait(*keys,seconds=25):
         time.sleep(1)
     raise AssertionError((keys,logs()))
 
-def start():
+def start(*extras):
     adb("shell","am","force-stop",pkg)
     adb("logcat","-c")
-    adb("shell","am","start","-W","-n",pkg+"/com.lauraapps.quranlargefont.MainActivity")
+    adb("shell","am","start","-W","-n",pkg+"/com.lauraapps.quranlargefont.MainActivity",*extras)
 
 def shot(name):
     with open("qa-"+name+".png","wb") as out:
@@ -83,19 +83,19 @@ try:
     shot("home")
     if "native impression" not in logs():
         adb("shell","input","swipe","480","1250","480","720","550")
-    try:
-        wait("native impression",seconds=48)
-    except AssertionError:
-        print("Waiting for native recovery",flush=True)
+    wait("native impression",seconds=65)
+    assert "app_open impression" in logs(),logs()
     shot("native")
     assert "interstitial requesting" not in logs(),logs()
     time.sleep(10)
     tap("Quran")
     wait("section catalog")
-    wait("interstitial loaded")
+    assert "interstitial requesting" not in logs(),logs()
+    assert logs().count("app_open requesting")==1,logs()
     shot("catalog")
     tap("Plan")
     wait("section plan")
+    wait("interstitial loaded")
     assert logs().count("banner requesting")==1,logs()
     tap("Progress")
     wait("interstitial impression")
@@ -106,16 +106,7 @@ try:
     assert logs().count("interstitial requesting")==1,logs()
     assert logs().count("banner requesting")==1
     print("PASS one banner request across four sections and interstitial",logs(),flush=True)
-    if "native impression" not in logs():
-        tap("Home")
-        adb("shell","input","swipe","480","1250","480","720","550")
-        try:wait("native impression",seconds=75)
-        except AssertionError:print(logs(),flush=True)
-    native_ok="native impression" in logs()
-    if native_ok:print("PASS native impression",flush=True)
-    else:
-        assert "native failed" in logs() and logs().count("native requesting")>=2,logs()
-        print("PASS native failure handling and retry. Live render unverified.",flush=True)
+    print("PASS native and opening impressions",flush=True)
     adb("shell","am","force-stop",pkg)
     adb("shell","cmd","connectivity","airplane-mode","enable")
     adb("shell","svc","wifi","disable")
@@ -139,8 +130,22 @@ try:
     adb("shell","input","keyevent","KEYCODE_BACK")
     wait("banner impression",seconds=40)
     print("PASS reconnection without interrupting reading",flush=True)
-    if not native_ok:
-        print("::warning::Native SDK did not return a demo impression. Check native logs before release.")
+    start("--ez","qa_no_fill","true")
+    if "app_open impression" in wait("app_open impression","section home"):dismiss("section home")
+    wait("section home")
+    if "native simulated" not in logs():
+        adb("shell","input","swipe","480","1250","480","720","550")
+    wait("native failed no_fill wait_ms=600000")
+    wait("banner impression")
+    assert logs().count("native simulated")==1 and logs().count("banner requesting")==1,logs()
+    time.sleep(2)
+    start()
+    if "app_open impression" in wait("app_open impression","section home"):dismiss("section home")
+    wait("section home")
+    wait("native deferred")
+    wait("banner impression")
+    assert "native requesting" not in logs() and logs().count("banner requesting")==1,logs()
+    print("PASS simulated native no-fill across restart, one footer banner",logs(),flush=True)
 finally:
     print(logs(),flush=True)
     print(adb("logcat","-d","-s","Ads:W","AndroidRuntime:E")[-3000:],flush=True)
