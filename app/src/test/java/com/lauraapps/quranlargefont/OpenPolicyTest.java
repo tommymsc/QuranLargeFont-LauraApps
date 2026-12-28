@@ -4,6 +4,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class OpenPolicyTest {
+    @Test public void firstLaunchStillRespectsConsentWindowTimeout(){
+        assertTrue(OpenPolicy.startup(true,50,0));
+        long deadline=50+OpenPolicy.START_MS;
+        assertEquals(deadline,OpenPolicy.requestDeadline(50,deadline,deadline+1));
+        assertFalse(OpenPolicy.startup(true,100,50));
+    }
     @Test public void moreTimeOnlyForRequestsBeforeCutoff(){
         assertEquals(8100,OpenPolicy.requestDeadline(100,4100,4099));
         assertEquals(4100,OpenPolicy.requestDeadline(100,4100,4100));
