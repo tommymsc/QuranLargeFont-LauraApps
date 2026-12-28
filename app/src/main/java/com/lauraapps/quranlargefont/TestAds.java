@@ -25,7 +25,7 @@ final class TestAds {
                 &&nativeSlot.getGlobalVisibleRect(visibleArea)&&visibleArea.height()>=a.dp(3);
     }
     private final ViewTreeObserver.OnScrollChangedListener scrollListener=()->loadNative();
-    private long openLoaded,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt;
+    private long openLoaded,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt=-1;
     private int fullFailures,openFailures,nativeFailures,bannerFailures;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private long now(){return SystemClock.elapsedRealtime();}
@@ -126,7 +126,16 @@ final class TestAds {
     private static final long INTERSTITIAL_GAP=60000L;
     private static final int INTERSTITIAL_TRANSITIONS=3;
     private long lastInterstitial=-60000L;
-    private boolean startupPending,firstResume=true;
+    private boolean startupPending,leaving;
+    private long focusDeadline;
+    private long lastFullscreen(){return a.prefs.getLong("openLastFull",0);}
+    private void fullscreen(){a.prefs.edit().putLong("openLastFull",now()).apply();}
+    boolean launchAllowed(){
+        boolean known=a.prefs.contains("sura")||a.prefs.getBoolean("openedBefore",false);
+        a.prefs.edit().putBoolean("openedBefore",true).apply();
+        return OpenPolicy.startup(android.content.Intent.ACTION_MAIN.equals(a.getIntent().getAction()),
+                known,now(),lastFullscreen());
+    }
     private long startupDeadline;
     private Runnable startupDone;
     private final java.util.Map<String,String> states=new java.util.LinkedHashMap<>();
@@ -155,6 +164,8 @@ final class TestAds {
     private void requestConsent(){
         if(BuildConfig.DEBUG||consentStarted||dead||!foreground||!online())return;
         consentStarted=true;consentBusy=true;
+        // Prepare the SDK during the update, but wait for consentFinished before requesting ads.
+        if(consent.canRequestAds())initAds();
         consent.requestConsentInfoUpdate(a,new ConsentRequestParameters.Builder().build(),()->{
             if(dead)return;
             UserMessagingPlatform.loadAndShowConsentFormIfRequired(a,error->consentFinished());
@@ -203,6 +214,7 @@ final class TestAds {
         }
         if(nativeImpressed)disposeNative();
         nativeSlot=null;
+        if("home".equals(a.screen))preloadOpen();
         if(BuildConfig.DEBUG)android.util.Log.d("QuranAds","section "+a.screen);
     }
     void attachBanner(LinearLayout parent){
@@ -353,6 +365,7 @@ final class TestAds {
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
             private void finish(){if(done)return;done=true;showing=false;if(!dead&&!a.isFinishing()){action.run();preload();}}
+            @Override public void onAdShowedFullScreenContent(){fullscreen();}
             @Override public void onAdImpression(){lastInterstitial=now();log("interstitial","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
             @Override public void onAdFailedToShowFullScreenContent(AdError e){log("interstitial","failed show "+e.getCode());finish();}
@@ -360,11 +373,21 @@ final class TestAds {
         try{ad.show(a);}catch(RuntimeException e){showing=false;action.run();preload();}
     }
     private void preloadOpen(){
-        if(startupPending)requestOpen();
+        if(startupPending || "home".equals(a.screen))requestOpen();
     }
     // Android signals a deliberate departure before onPause. Never wait on return.
     void leavingHome(){
-        if(!startupPending&&!showing&&"home".equals(a.screen)&&!a.isFinishing())requestOpen();
+        leaving=!startupPending&&!showing&&!consentBusy&&"home".equals(a.screen)&&!a.isFinishing();
+        if(leaving)requestOpen();
+    }
+    void stopped(){
+        backgroundAt=leaving&&!a.isChangingConfigurations()&&!a.isFinishing()&&!showing?now():-1;
+        leaving=false;
+        focusDeadline=0;
+    }
+    void cancelReturn(){leaving=false;backgroundAt=-1;focusDeadline=0;}
+    void windowReady(){
+        if(startupPending || now()<focusDeadline)showOpen();
     }
     private void requestOpen(){
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
@@ -373,7 +396,7 @@ final class TestAds {
         openLoading=true;log("app_open","requesting");
         final int epoch=consentEpoch;
         AppOpenAd.load(a,APP_OPEN,new AdRequest.Builder().build(),new AppOpenAd.AppOpenAdLoadCallback(){
-            @Override public void onAdLoaded(AppOpenAd ad){if(dead||epoch!=consentEpoch)return;openLoading=false;if(!dead){openAd=ad;openLoaded=now();openFailures=0;log("app_open","loaded");if(startupPending&&foreground&&now()<=startupDeadline)showOpen();}}
+            @Override public void onAdLoaded(AppOpenAd ad){if(dead||epoch!=consentEpoch)return;openLoading=false;if(!dead){openAd=ad;openLoaded=now();openFailures=0;log("app_open","loaded");if(startupPending&&foreground&&now()<startupDeadline)showOpen();}}
             @Override public void onAdFailedToLoad(LoadAdError e){
                 if(dead||epoch!=consentEpoch)return;
                 openLoading=false;
@@ -384,27 +407,33 @@ final class TestAds {
     }
     private void showOpen(){
         if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
-        if(startupPending&&now()>startupDeadline){if(!showing)finishStartup();return;}
-        if(dead||!canLoad()||!foreground||showing||openAd==null||(!startupPending&&!"home".equals(a.screen))||(!startupPending&&now()-lastShow<TEST_GAP))return;
+        if(startupPending&&now()>=startupDeadline){if(!showing)finishStartup();return;}
+        if(dead||!canLoad()||!foreground||showing||openAd==null||!a.hasWindowFocus()||a.isFinishing())return;
+        if(!startupPending && (now()>=focusDeadline || !"home".equals(a.screen)))return;
+        focusDeadline=0;
         AppOpenAd ad=openAd;openAd=null;showing=true;lastShow=now();transitions=0;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
             private void finish(){if(done)return;done=true;showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
+            @Override public void onAdShowedFullScreenContent(){fullscreen();}
             @Override public void onAdImpression(){log("app_open","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
             @Override public void onAdFailedToShowFullScreenContent(AdError e){log("app_open","failed show "+e.getCode());finish();}
         });
         try{ad.show(a);}catch(RuntimeException e){showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
     }
-    void startCold(Runnable done){startupPending=true;startupDone=done;startupDeadline=now()+8000;log("app_open","startup waiting");handler.postDelayed(()->{if(startupPending&&!showing){log("app_open","startup timeout");finishStartup();}},8000);if(openAd!=null&&foreground)showOpen();else preloadOpen();}
+    void startCold(Runnable done){startupPending=true;startupDone=done;startupDeadline=now()+OpenPolicy.START_MS;log("app_open","startup waiting");handler.postDelayed(()->{if(startupPending&&!showing){log("app_open","startup timeout");finishStartup();}},OpenPolicy.START_MS);if(openAd!=null&&foreground)showOpen();else preloadOpen();}
     private void finishStartup(){if(!startupPending)return;startupPending=false;Runnable done=startupDone;startupDone=null;if(!dead&&done!=null)done.run();if(!dead){preload();loadBanner();loadNative();}}
     boolean isShowing(){return showing;}
     boolean isStarting(){return startupPending;}
-    void pause(){foreground=false;backgroundAt=now();if(banner!=null)banner.pause();}
+    void pause(){foreground=false;focusDeadline=0;if(banner!=null)banner.pause();}
     void resume(){
         foreground=true;requestConsent();if(bannerActive&&banner!=null)banner.resume();
-        boolean returning=!firstResume&&backgroundAt>0&&now()-backgroundAt>=1000;
-        firstResume=false;backgroundAt=0;if((returning||startupPending)&&!showing)showOpen();
+        boolean returning=OpenPolicy.returning(now(),backgroundAt,lastFullscreen(),
+                !showing&&!startupPending&&"home".equals(a.screen)&&canLoad()&&openAd!=null);
+        cancelReturn();
+        if(returning)focusDeadline=now()+500;
+        windowReady();
         if(startupPending&&!online()){finishStartup();return;}
         preloadOpen();if(!startupPending){preload();loadBanner();loadNative();}
     }

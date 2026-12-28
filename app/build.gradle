@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.lauraapps.quranlargefont'
     compileSdk 36
-    defaultConfig { applicationId 'com.lauraapps.quranlargefont'; minSdk 24; targetSdk 36; versionCode 16; versionName '1.6.0' }
+    defaultConfig { applicationId 'com.lauraapps.quranlargefont'; minSdk 24; targetSdk 36; versionCode 17; versionName '1.6.1' }
     buildFeatures { buildConfig true }
     signingConfigs {
         release {
@@ -35,4 +35,4 @@ tasks.register('verifyQuran', Exec) {
 }
 tasks.named('preBuild').configure { dependsOn 'verifyQuran' }
 
-dependencies { implementation 'androidx.activity:activity:1.10.1'; implementation 'com.google.android.gms:play-services-ads:25.5.0'; implementation 'com.google.android.ump:user-messaging-platform:4.0.0' }
+dependencies { testImplementation 'junit:junit:4.13.2'; implementation 'androidx.activity:activity:1.10.1'; implementation 'com.google.android.gms:play-services-ads:25.5.0'; implementation 'com.google.android.ump:user-messaging-platform:4.0.0' }

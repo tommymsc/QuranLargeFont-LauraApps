@@ -22,7 +22,7 @@ def wait(*keys,seconds=25):
 def start(*extras):
     adb("shell","am","force-stop",pkg)
     adb("logcat","-c")
-    adb("shell","am","start","-W","-n",pkg+"/com.lauraapps.quranlargefont.MainActivity",*extras)
+    adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",pkg+"/com.lauraapps.quranlargefont.MainActivity",*extras)
 
 def shot(name):
     with open("qa-"+name+".png","wb") as out:
@@ -141,10 +141,15 @@ try:
     if "reader" in sys.argv:
         reader_checks()
         sys.exit(0)
+    adb("shell","pm","clear",pkg)
+    start()
+    wait("section home")
+    wait("app_open requesting")
+    assert "app_open impression" not in logs(),logs()
     for attempt in range(2):
         start()
         if "app_open impression" in wait("app_open impression","section home"):break
-        assert "app_open startup timeout" in logs(),logs()
+        assert "app_open startup timeout" in logs() or "app_open failed" in logs(),logs()
         time.sleep(7)
         assert "app_open impression" not in logs(),logs()
         print("PASS delayed ad suppressed after startup",flush=True)
@@ -157,14 +162,14 @@ try:
     if "native impression" not in logs():
         adb("shell","input","swipe","480","1410","480","540","690")
     wait("native impression",seconds=65)
-    assert "app_open impression" in logs(),logs()
+    assert logs().count("app_open impression")<=1,logs()
     shot("native")
     assert "interstitial requesting" not in logs(),logs()
     time.sleep(10)
     tap("Quran")
     wait("section catalog")
     assert "interstitial requesting" not in logs(),logs()
-    assert logs().count("app_open requesting")==1,logs()
+    assert 1<=logs().count("app_open requesting")<=2,logs()
     shot("catalog")
     tap("Plan")
     wait("section plan")
@@ -179,7 +184,7 @@ try:
     assert logs().count("interstitial requesting")==1,logs()
     assert logs().count("banner requesting")==1
     print("PASS one banner request across four sections and interstitial",logs(),flush=True)
-    print("PASS native and opening impressions",flush=True)
+    print("PASS native and bounded opening",flush=True)
     start("--ez","qa_no_fill","true")
     if "app_open impression" in wait("app_open impression","section home"):dismiss("section home")
     wait("section home")

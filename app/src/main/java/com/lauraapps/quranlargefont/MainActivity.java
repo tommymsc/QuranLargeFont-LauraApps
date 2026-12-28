@@ -57,7 +57,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         surah=prefs.getInt("sura",1); ayah=prefs.getInt("aya",1);
         readingOffset=Math.min(0,prefs.getInt("readingOffset",0));
         if(b!=null){readerOrigin=b.getString("readerOrigin","home");activeJuz=b.getInt("activeJuz",-1);surah=b.getInt("sura",surah);ayah=b.getInt("aya",ayah);readingOffset=Math.min(0,b.getInt("readingOffset",readingOffset));}
-        try{load();loaded=true;if(b!=null && "reader".equals(b.getString("screen"))){restoringReading=true;reader(surah,ayah,readingOffset);}else if(ads!=null){screen="startup";base();block(heading(tr("The Holy Quran","القرآن الكريم"),28));block(label(tr("Preparing your reading…","جارٍ تجهيز القراءة…"),18,muted));ads.startCold(this::home);}else home();}
+        try{load();loaded=true;if(b!=null && "reader".equals(b.getString("screen"))){restoringReading=true;reader(surah,ayah,readingOffset);}else if(b==null && ads!=null && ads.launchAllowed()){screen="startup";base();block(heading(tr("The Holy Quran","القرآن الكريم"),28));block(label(tr("Preparing your reading…","جارٍ تجهيز القراءة…"),18,muted));ads.startCold(this::home);}else home();}
         catch(Exception e){base();block(label(tr("Verified Quran data could not be loaded. Please reinstall a verified build.","تعذر تحميل نص القرآن الموثق. يرجى تثبيت نسخة موثقة."),20,fg));}
     }
     void load() throws Exception {
@@ -347,6 +347,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);
         if(!focused&&tools!=null)tools.stop();
+        if(focused&&ads!=null)ads.windowReady();
     }
     void jump(){
         tools.stop();
@@ -530,6 +531,18 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     @Override protected void onUserLeaveHint(){
         super.onUserLeaveHint();
         if(ads!=null)ads.leavingHome();
+    }
+    @Override protected void onNewIntent(android.content.Intent intent){
+        super.onNewIntent(intent);
+        if(ads!=null)ads.cancelReturn();
+    }
+    @Override public void onUserInteraction(){
+        super.onUserInteraction();
+        if(ads!=null)ads.cancelReturn();
+    }
+    @Override protected void onStop(){
+        if(ads!=null)ads.stopped();
+        super.onStop();
     }
     @Override protected void onPause(){
         if(tools!=null)tools.stop();
