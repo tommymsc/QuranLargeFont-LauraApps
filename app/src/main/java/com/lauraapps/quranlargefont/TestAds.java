@@ -25,7 +25,7 @@ final class TestAds {
                 &&nativeSlot.getGlobalVisibleRect(visibleArea)&&visibleArea.height()>=a.dp(3);
     }
     private final ViewTreeObserver.OnScrollChangedListener scrollListener=()->loadNative();
-    private long openLoaded,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt=-1;
+    private long openSent,fullLoaded,nativeLoaded,openRetry,fullRetry,nativeRetry,bannerRetry,backgroundAt=-1;
     private int fullFailures,openFailures,nativeFailures,bannerFailures;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private long now(){return SystemClock.elapsedRealtime();}
@@ -136,7 +136,13 @@ final class TestAds {
         return OpenPolicy.startup(android.content.Intent.ACTION_MAIN.equals(a.getIntent().getAction()),
                 known,now(),lastFullscreen());
     }
-    private long startupDeadline;
+    private long startupStart,startupDeadline;
+    private final Runnable startupTimeout=()->{
+        if(startupPending&&!showing){
+            log("app_open","startup timeout");
+            finishStartup();
+        }
+    };
     private Runnable startupDone;
     private final java.util.Map<String,String> states=new java.util.LinkedHashMap<>();
     private AdView banner;
@@ -390,23 +396,44 @@ final class TestAds {
         if(startupPending || now()<focusDeadline)showOpen();
     }
     private void requestOpen(){
-        if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
+        if(openAd!=null&&!OpenPolicy.fresh(now(),openSent))openAd=null;
         if(showing)return;
         if(!canLoad()||openLoading||openAd!=null||now()<openRetry)return;
+        openSent=now();
+        if(startupPending){
+            if(openSent>=startupDeadline){finishStartup();return;}
+            startupDeadline=OpenPolicy.requestDeadline(startupStart,startupDeadline,openSent);
+            handler.removeCallbacks(startupTimeout);
+            handler.postDelayed(startupTimeout,startupDeadline-openSent);
+        }
         openLoading=true;log("app_open","requesting");
         final int epoch=consentEpoch;
-        AppOpenAd.load(a,APP_OPEN,new AdRequest.Builder().build(),new AppOpenAd.AppOpenAdLoadCallback(){
-            @Override public void onAdLoaded(AppOpenAd ad){if(dead||epoch!=consentEpoch)return;openLoading=false;if(!dead){openAd=ad;openLoaded=now();openFailures=0;log("app_open","loaded");if(startupPending&&foreground&&now()<startupDeadline)showOpen();}}
+        try{AppOpenAd.load(a,APP_OPEN,new AdRequest.Builder().build(),new AppOpenAd.AppOpenAdLoadCallback(){
+            @Override public void onAdLoaded(AppOpenAd ad){
+                if(dead||epoch!=consentEpoch)return;
+                openLoading=false;
+                if(!OpenPolicy.fresh(now(),openSent)){finishStartup();return;}
+                openAd=ad;
+                openFailures=0;
+                log("app_open","loaded");
+                log("app_open","latency_ms="+(now()-openSent));
+                if(startupPending&&foreground)showOpen();
+            }
             @Override public void onAdFailedToLoad(LoadAdError e){
                 if(dead||epoch!=consentEpoch)return;
                 openLoading=false;
                 openRetry=failure("app_open",e,++openFailures,retryOpen);
                 if(startupPending)finishStartup();
             }
-        });
+        });}catch(RuntimeException error){
+            openLoading=false;
+            openRetry=now()+60000L;
+            log("app_open","failed to request");
+            finishStartup();
+        }
     }
     private void showOpen(){
-        if(openAd!=null&&now()-openLoaded>=14400000L)openAd=null;
+        if(openAd!=null&&!OpenPolicy.fresh(now(),openSent))openAd=null;
         if(startupPending&&now()>=startupDeadline){if(!showing)finishStartup();return;}
         if(dead||!canLoad()||!foreground||showing||openAd==null||!a.hasWindowFocus()||a.isFinishing())return;
         if(!startupPending && (now()>=focusDeadline || !"home".equals(a.screen)))return;
@@ -422,8 +449,16 @@ final class TestAds {
         });
         try{ad.show(a);}catch(RuntimeException e){showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
     }
-    void startCold(Runnable done){startupPending=true;startupDone=done;startupDeadline=now()+OpenPolicy.START_MS;log("app_open","startup waiting");handler.postDelayed(()->{if(startupPending&&!showing){log("app_open","startup timeout");finishStartup();}},OpenPolicy.START_MS);if(openAd!=null&&foreground)showOpen();else preloadOpen();}
-    private void finishStartup(){if(!startupPending)return;startupPending=false;Runnable done=startupDone;startupDone=null;if(!dead&&done!=null)done.run();if(!dead){preload();loadBanner();loadNative();}}
+    void startCold(Runnable done){
+        startupPending=true;
+        startupDone=done;
+        startupStart=now();
+        startupDeadline=startupStart+OpenPolicy.START_MS;
+        log("app_open","startup waiting");
+        handler.postDelayed(startupTimeout,OpenPolicy.START_MS);
+        if(openAd!=null&&foreground)showOpen();else preloadOpen();
+    }
+    private void finishStartup(){if(!startupPending)return;handler.removeCallbacks(startupTimeout);startupPending=false;Runnable done=startupDone;startupDone=null;if(!dead&&done!=null)done.run();if(!dead){preload();loadBanner();loadNative();}}
     boolean isShowing(){return showing;}
     boolean isStarting(){return startupPending;}
     void pause(){foreground=false;focusDeadline=0;if(banner!=null)banner.pause();}

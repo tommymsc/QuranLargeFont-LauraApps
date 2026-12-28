@@ -4,6 +4,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class OpenPolicyTest {
+    @Test public void moreTimeOnlyForRequestsBeforeCutoff(){
+        assertEquals(8100,OpenPolicy.requestDeadline(100,4100,4099));
+        assertEquals(4100,OpenPolicy.requestDeadline(100,4100,4100));
+        assertEquals(8100,OpenPolicy.requestDeadline(100,8100,7000));
+        assertEquals(600,OpenPolicy.requestDeadline(100,600,101));
+    }
+    @Test public void neverReuseExpiredOrInvalidCache(){
+        assertTrue(OpenPolicy.fresh(14400099,100));
+        assertFalse(OpenPolicy.fresh(14400100,100));
+        assertFalse(OpenPolicy.fresh(99,100));
+    }
     @Test public void launchRequiresReturningUserAndLauncher(){
         assertFalse(OpenPolicy.startup(true,false,200000,0));
         assertFalse(OpenPolicy.startup(false,true,200000,0));
