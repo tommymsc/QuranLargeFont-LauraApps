@@ -35,7 +35,7 @@ def tap(label):
         except (subprocess.SubprocessError,ET.ParseError):continue
         for node in tree.iter("node"):
             if node.get("package")!=pkg:continue
-            if node.get("content-desc" if label!="CONTINUE READING" else "text")!=label:continue
+            if label not in (node.get("content-desc"),node.get("text")):continue
             x,y,r,b=map(int,re.findall(r"-?\d+",node.get("bounds")))
             adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
             time.sleep(1)
@@ -69,6 +69,41 @@ def dismiss(target):
             print("Dismiss controls",[(n.get("text"),n.get("content-desc")) for n in tree.iter("node") if n.get("text") or n.get("content-desc")][:14],flush=True)
             adb("shell","input","keyevent","KEYCODE_BACK")
         time.sleep(2)
+
+def inspect_reader():
+    adb("shell","uiautomator","dump","/sdcard/ui.xml")
+    tree=ET.fromstring(adb("shell","cat","/sdcard/ui.xml"))
+    return [n for n in tree.iter("node") if n.get("package")==pkg]
+
+def verify_reader():
+    shot("reading")
+    tap("Increase text size")
+    tap("Reading settings")
+    shot("settings")
+    tap("Large text and high contrast")
+    tap("DONE" if any(n.get("text")=="DONE" for n in inspect_reader()) else "Done")
+    shot("contrast")
+    tap("Full screen")
+    shot("focus")
+    tap("Auto-scroll")
+    time.sleep(3)
+    adb("shell","input","tap","540","810")
+    time.sleep(1)
+    assert any(n.get("content-desc")=="Auto-scroll" for n in inspect_reader())
+    assert re.search(r"flow stopped offset -[1-9]",logs()),logs()
+    tap("Exit full screen")
+    tap("Go to verse")
+    adb("shell","input","text","4")
+    tap("GO" if any(n.get("text")=="GO" for n in inspect_reader()) else "Go")
+    assert any("4 / 7" in n.get("text","") for n in inspect_reader())
+    start()
+    wait("section home",seconds=7)
+    adb("shell","input","swipe","480","1220","480","800","460")
+    time.sleep(1)
+    tap("CONTINUE READING")
+    assert any("4 / 7" in n.get("text","") for n in inspect_reader())
+    assert "requesting" not in logs()
+    print("PASS reader settings, focus, pause, verse 4 restored offline",flush=True)
 
 time.sleep(20)
 adb("shell","wm","dismiss-keyguard")
@@ -120,6 +155,7 @@ try:
     tap("CONTINUE READING")
     wait("section reader")
     shot("offline")
+    verify_reader()
     assert "impression" not in logs()
     print("PASS offline home and reader",logs(),flush=True)
     adb("shell","cmd","connectivity","airplane-mode","disable")

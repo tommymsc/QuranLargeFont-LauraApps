@@ -17,6 +17,7 @@ import java.util.*;
 public class MainActivity extends androidx.activity.ComponentActivity {
     SharedPreferences prefs;
     TestAds ads;
+    ReaderTools tools;
     Typeface quranFont;
     TextView dailyStatus;
     int goal=10;
@@ -95,6 +96,10 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     LinearLayout vertical(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.VERTICAL);return x;}
     LinearLayout horizontal(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.HORIZONTAL);x.setGravity(Gravity.CENTER_VERTICAL);return x;}
     void base(){
+        if(tools!=null){
+            tools.reset(!"reader".equals(screen));
+            if(!"reader".equals(screen))tools=null;
+        }
         if(ads!=null)ads.clearScreen();
         palette();getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(mode==1?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
@@ -118,6 +123,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     void weighted(LinearLayout r,View v){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);r.addView(v,lp);}
     void block(View v){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));root.addView(v,lp);}
     void goBack(){
+        if(tools!=null&&tools.back())return;
         if("reader".equals(screen)&&activeJuz>=0){captureReadingPosition();save();activeJuz=-1;planPage();}
         else if("reader".equals(screen)&&"catalog".equals(readerOrigin)){catalogPage();}
         else if("reader".equals(screen)&&"bookmarks".equals(readerOrigin)){captureReadingPosition();save();bookmarks();}
@@ -216,14 +222,12 @@ public class MainActivity extends androidx.activity.ComponentActivity {
     void reader(int s,int a,int offset){
         if(!loaded||s<1||s>114||a<1||a>verses.get(s-1).size())return;
         if(activeJuz>=0&&(ordinal(s,a)<juzStart(activeJuz)||ordinal(s,a)>=juzStart(activeJuz+1)))return;
+        if(tools==null)tools=new ReaderTools(this);
+        tools.stop();
         if(!"reader".equals(screen))readerOrigin=screen;
-        surah=s;ayah=a;readingOffset=Math.min(0,offset);screen="reader";restoringReading=true;final int generation=++readerGeneration;save();base();header(name(s),true);
-        LinearLayout controls=horizontal();TextView smaller=button(tr("A−","خط −"),()->changeSize(-4));smaller.setContentDescription(tr("Decrease text size","تصغير الخط"));weighted(controls,smaller);
-        TextView larger=button(tr("A+","خط +"),()->changeSize(4));larger.setContentDescription(tr("Increase text size","تكبير الخط"));weighted(controls,larger);weighted(controls,button(tr("Go to","انتقال"),this::jump));block(controls);
-        readingStatus=label(tr("Verse ","الآية ")+num(a)+" / "+num(verses.get(s-1).size()),14,muted);block(readingStatus);
-        dailyStatus=label("",13,accent);updateDailyStatus();block(dailyStatus);
-        if(activeJuz>=0)block(label(tr("Reading Juz ","قراءة الجزء ")+num(activeJuz+1)+" / "+num(30),14,accent));
+        surah=s;ayah=a;readingOffset=Math.min(0,offset);screen="reader";restoringReading=true;final int generation=++readerGeneration;save();base();tools.header();
         list=makeList();
+        final ReaderTools currentTools=tools;
         final ListView readingList=list;
         final int firstVerse=activeJuz>=0?Math.max(1,juzStart(activeJuz)-ordinal(s,1)+1):1;
         final int lastVerse=activeJuz>=0?Math.min(verses.get(s-1).size(),juzStart(activeJuz+1)-ordinal(s,1)):verses.get(s-1).size();
@@ -233,18 +237,25 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         tail.setLayoutParams(new AbsListView.LayoutParams(-1,Math.max(dp(1),getResources().getDisplayMetrics().heightPixels)));
         readingList.addFooterView(tail,null,false);
         readingList.setAdapter(new Items(){public int getCount(){return lastVerse-firstVerse+1;}public View getView(int i,View old,ViewGroup g){
-            int av=firstVerse+i;LinearLayout box=vertical();box.setPadding(dp(14),dp(12),dp(14),dp(14));box.setBackground(outlined(card,border(),20));
+            int av=firstVerse+i;LinearLayout box=vertical();box.setPadding(dp(14),dp(12),dp(14),dp(14));box.setBackground(outlined(currentTools.paper(),border(),20));
             LinearLayout top=horizontal();top.addView(label(tr("Verse ","الآية ")+num(av),14,muted),new LinearLayout.LayoutParams(0,-2,1));
             TextView mark=button(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"),()->{});
             mark.setOnClickListener(v->{if(toggle(s,av)){mark.setText(isMarked(s,av)?tr("Saved","محفوظة"):tr("Save","حفظ"));}});
             top.addView(mark);box.addView(top);
             TextView text=label(verses.get(s-1).get(av-1),size,fg);text.setTextSize(size);text.setTypeface(quranFont);text.setTextDirection(View.TEXT_DIRECTION_RTL);text.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);text.setGravity(Gravity.RIGHT);
-            text.setIncludeFontPadding(true);text.setLineSpacing(dp(10),1.35f);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
+            text.setIncludeFontPadding(true);text.setTag("verseText");currentTools.style(text);text.setPadding(dp(5),dp(14),dp(5),dp(14));box.addView(text);
             TextView read=button(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"),()->{});
             read.setOnClickListener(v->{if(toggleRead(s,av)){read.setText(readToday(s,av)?tr("✓ Read today","✓ قرأت اليوم"):tr("Mark as read","تحديد كمقروءة"));updateDailyStatus();}});box.addView(read);
             LinearLayout wrap=vertical();wrap.setPadding(0,dp(4),0,dp(4));wrap.addView(box);return wrap;
         }});
         final int requestedOffset=readingOffset;
+        final int anchor=nextAnchor;
+        nextAnchor=-1;
+        readingList.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(b-t!=ob-ot&&b>t){
+                tail.getLayoutParams().height=Math.max(dp(1),b-t-dp(48));tail.post(tail::requestLayout);
+            }
+        });
         readingList.setOnScrollListener(new AbsListView.OnScrollListener(){
             public void onScrollStateChanged(AbsListView v,int state){
                 if(v!=list||generation!=readerGeneration||restoringReading)return;
@@ -268,6 +279,16 @@ public class MainActivity extends androidx.activity.ComponentActivity {
                         public void onGlobalLayout(){
                             readingList.getViewTreeObserver().removeOnGlobalLayoutListener(this);
                             if(generation!=readerGeneration||readingList!=list)return;
+                            if(anchor>=0&&readingList.getChildCount()>0){
+                                int row=a-firstVerse-readingList.getFirstVisiblePosition();
+                                View child=readingList.getChildAt(row);
+                                TextView text=child==null?null:child.findViewWithTag("verseText");
+                                if(text!=null&&text.getLayout()!=null){
+                                    int line=text.getLayout().getLineForOffset(Math.min(anchor,text.length()));
+                                    int y=verseTop(text,child)+text.getLayout().getLineTop(line);
+                                    readingList.setSelectionFromTop(a-firstVerse,-Math.max(0,y-dp(8)));
+                                }
+                            }
                             restoringReading=false;captureReadingPosition();save();
                         }
                     });
@@ -282,7 +303,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
             if(hasNext)weighted(foot,primary(tr("Next →","← التالي"),()->reader(s+1,1)));
             else weighted(foot,primary(tr("Complete Juz","إتمام الجزء"),()->confirmJuz(j)));
         }else {if(s>1)weighted(foot,button(tr("← Previous","السابق →"),()->reader(s-1,1)));if(s<114)weighted(foot,button(tr("Next →","← التالي"),()->reader(s+1,1)));}
-        block(foot);
+        tools.footer(foot);
     }
     void captureReadingPosition(){
         if(!loaded||restoringReading||!"reader".equals(screen)||list==null||list.getChildCount()==0)return;
@@ -291,10 +312,40 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         int end=activeJuz>=0?Math.min(count,juzStart(activeJuz+1)-ordinal(surah,1)):count;
         if(first<0||first>=end-start+1)return;
         ayah=first+start;readingOffset=Math.min(0,list.getChildAt(0).getTop()-list.getPaddingTop());
-        if(readingStatus!=null)readingStatus.setText(tr("Verse ","الآية ")+num(ayah)+" / "+num(count));
+        if(tools!=null&&readingStatus!=null)tools.status();
     }
-    void changeSize(int d){captureReadingPosition();int a=ayah;size=Math.max(24,Math.min(96,size+d));prefs.edit().putInt("size",size).apply();reader(surah,a,0);}
+    int nextAnchor=-1;
+    int verseTop(TextView text,View row){
+        int top=text.getTotalPaddingTop();
+        for(View child=text;child!=row;child=(View)child.getParent())top+=child.getTop();
+        return top;
+    }
+    void changeSize(int d){
+        tools.stop();captureReadingPosition();
+        View row=list.getChildAt(0);
+        if(!restoringReading&&row!=null){
+            TextView text=row.findViewWithTag("verseText");
+            if(text!=null&&text.getLayout()!=null){
+                int y=-readingOffset-verseTop(text,row);
+                if(y>0)nextAnchor=text.getLayout().getLineStart(text.getLayout().getLineForVertical(y));
+            }
+        }
+        size=Math.max(24,Math.min(96,size+d));prefs.edit().putInt("size",size).apply();
+        reader(surah,ayah,0);
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(tools!=null&&event.getActionMasked()==MotionEvent.ACTION_DOWN&&list!=null){
+            android.graphics.Rect bounds=new android.graphics.Rect();
+            if(list.getGlobalVisibleRect(bounds)&&bounds.contains((int)event.getRawX(),(int)event.getRawY()))tools.stop();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!focused&&tools!=null)tools.stop();
+    }
     void jump(){
+        tools.stop();
         EditText e=new EditText(this);e.setInputType(InputType.TYPE_CLASS_NUMBER);e.setHint("1 – "+verses.get(surah-1).size());
         new AlertDialog.Builder(this,dialogTheme()).setTitle(tr("Go to verse","انتقل إلى آية")).setView(e).setPositiveButton(tr("Go","انتقال"),(d,w)->{try{int a=Integer.parseInt(normalize(e.getText().toString()));if(a>=1&&a<=verses.get(surah-1).size()&&(activeJuz<0||(ordinal(surah,a)>=juzStart(activeJuz)&&ordinal(surah,a)<juzStart(activeJuz+1)))){reader(surah,a);return;}}catch(Exception ignored){}Toast.makeText(this,tr("Invalid verse","رقم آية غير صالح"),Toast.LENGTH_SHORT).show();}).setNegativeButton(tr("Cancel","إلغاء"),null).show();
     }
@@ -321,9 +372,10 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         list.setOnItemClickListener((x,v,i,id)->{JSONArray a=juz.optJSONArray(i);reader(a.optInt(0),a.optInt(1));});
     }
     int dialogTheme(){return mode==1?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
-    void refresh(){switch(screen){case "reader":reader(surah,ayah,0);break;case "juz":juzPage();break;case "bookmarks":bookmarks();break;case "plan":planPage();break;case "progress":progressPage();break;case "catalog":catalogPage();break;default:home();}}
+    void refresh(){switch(screen){case "reader":reader(surah,ayah,readingOffset);break;case "juz":juzPage();break;case "bookmarks":bookmarks();break;case "plan":planPage();break;case "progress":progressPage();break;case "catalog":catalogPage();break;default:home();}}
     AlertDialog activeDialog;
     void settings(){
+        if(tools!=null)tools.stop();
         captureReadingPosition();save();LinearLayout panel=vertical();panel.setPadding(dp(18),dp(10),dp(18),dp(10));
         panel.addView(label(tr("Appearance","المظهر"),18,fg));
         String[] themes={tr("Light","فاتح"),tr("Dark","داكن"),tr("Sepia","بني هادئ")};
@@ -476,6 +528,7 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         if(ads!=null)ads.leavingHome();
     }
     @Override protected void onPause(){
+        if(tools!=null)tools.stop();
         if(ads!=null)ads.pause();
         captureReadingPosition();save();
         if(loaded)prefs.edit().putInt("sura",surah).putInt("aya",ayah).putInt("readingOffset",readingOffset).commit();
