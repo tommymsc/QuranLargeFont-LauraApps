@@ -305,6 +305,8 @@ public class MainActivity extends androidx.activity.ComponentActivity {
             else weighted(foot,primary(tr("Complete Juz","إتمام الجزء"),()->confirmJuz(j)));
         }else {if(s>1)weighted(foot,button(tr("← Previous","السابق →"),()->reader(s-1,1)));if(s<114)weighted(foot,button(tr("Next →","← التالي"),()->reader(s+1,1)));}
         tools.footer(foot);
+        // Preserve the distraction-free reader and space for verses on compact displays.
+        if(!quiet && ads!=null && getResources().getConfiguration().screenHeightDp>=600)ads.attachBanner(root);
     }
     void captureReadingPosition(){
         if(!loaded||restoringReading||!"reader".equals(screen)||list==null||list.getChildCount()==0)return;
@@ -370,11 +372,13 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         if(m.isEmpty()){block(label(tr("Save a verse while reading to find it here.","احفظ آية أثناء القراءة لتجدها هنا."),18,muted));return;}
         list=makeList();list.setAdapter(new Items(){public int getCount(){return m.size();}public View getView(int i,View v,ViewGroup g){String[] k=m.get(i).split(":");return item(num(Integer.parseInt(k[0])),name(Integer.parseInt(k[0])),tr("Verse ","الآية ")+num(Integer.parseInt(k[1])));}});
         list.setOnItemClickListener((x,v,i,id)->{String[] k=m.get(i).split(":");reader(Integer.parseInt(k[0]),Integer.parseInt(k[1]));});
+        if(ads!=null)ads.attachBanner(root);
     }
     void juzPage(){
         activeJuz=-1;screen="juz";base();header(tr("30 Juz","الأجزاء الثلاثون"),true);list=makeList();
         list.setAdapter(new Items(){public int getCount(){return 30;}public View getView(int i,View v,ViewGroup g){JSONArray a=juz.optJSONArray(i);return item(num(i+1),tr("Juz ","الجزء ")+num(i+1),name(a.optInt(0))+" • "+num(a.optInt(1)));}});
         list.setOnItemClickListener((x,v,i,id)->{JSONArray a=juz.optJSONArray(i);reader(a.optInt(0),a.optInt(1));});
+        if(ads!=null)ads.attachBanner(root);
     }
     int dialogTheme(){return mode==1?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
     void refresh(){switch(screen){case "reader":reader(surah,ayah,readingOffset);break;case "juz":juzPage();break;case "bookmarks":bookmarks();break;case "plan":planPage();break;case "progress":progressPage();break;case "catalog":catalogPage();break;default:home();}}

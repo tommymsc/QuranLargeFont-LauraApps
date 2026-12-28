@@ -224,6 +224,7 @@ final class TestAds {
     void attachBanner(LinearLayout parent){
         if(bannerSlot==null){
             bannerSlot=new FrameLayout(a);
+            bannerSlot.setPadding(0,a.dp(16),0,0);
             bannerSlot.setVisibility(View.GONE);
             bannerSlot.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
                 if(r-l!=or-ol)loadBanner();
