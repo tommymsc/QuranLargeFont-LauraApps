@@ -1,5 +1,6 @@
 """Isolated emulator with Google demo units. Never tap ad content."""
 import re
+import sys
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -94,6 +95,9 @@ def verify_reader():
     assert re.search(r"flow stopped offset -[1-9]",logs()),logs()
     tap("Exit full screen")
     tap("Go to verse")
+    entry=next(n for n in inspect_reader() if n.get("class")=="android.widget.EditText")
+    x,y,r,b=map(int,re.findall(r"-?\d+",entry.get("bounds")))
+    adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
     adb("shell","input","text","4")
     tap("GO" if any(n.get("text")=="GO" for n in inspect_reader()) else "Go")
     assert any("4 / 7" in n.get("text","") for n in inspect_reader())
@@ -108,8 +112,42 @@ def verify_reader():
 time.sleep(20)
 adb("shell","wm","dismiss-keyguard")
 adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
-try:
+def reader_checks():
+    adb("shell","am","force-stop",pkg)
+    adb("shell","cmd","connectivity","airplane-mode","enable")
+    adb("shell","svc","wifi","disable")
+    adb("shell","svc","data","disable")
+    time.sleep(4)
     start()
+    wait("section home",seconds=6)
+    assert "requesting" not in logs()
+    time.sleep(1)
+    tap("CONTINUE READING")
+    wait("section reader")
+    shot("offline")
+    verify_reader()
+    assert "impression" not in logs()
+    print("PASS offline home and reader",logs(),flush=True)
+    adb("shell","cmd","connectivity","airplane-mode","disable")
+    adb("shell","svc","wifi","enable")
+    adb("shell","svc","data","enable")
+    time.sleep(10)
+    assert "requesting" not in logs(),logs()
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    wait("banner impression",seconds=40)
+    print("PASS reconnection without interrupting reading",flush=True)
+
+try:
+    if "reader" in sys.argv:
+        reader_checks()
+        sys.exit(0)
+    for attempt in range(2):
+        start()
+        if "app_open impression" in wait("app_open impression","section home"):break
+        assert "app_open startup timeout" in logs(),logs()
+        time.sleep(7)
+        assert "app_open impression" not in logs(),logs()
+        print("PASS delayed ad suppressed after startup",flush=True)
     if "app_open impression" in wait("app_open impression","section home"):
         shot("opening")
         dismiss("section home")
@@ -142,29 +180,6 @@ try:
     assert logs().count("banner requesting")==1
     print("PASS one banner request across four sections and interstitial",logs(),flush=True)
     print("PASS native and opening impressions",flush=True)
-    adb("shell","am","force-stop",pkg)
-    adb("shell","cmd","connectivity","airplane-mode","enable")
-    adb("shell","svc","wifi","disable")
-    adb("shell","svc","data","disable")
-    time.sleep(4)
-    start()
-    wait("section home",seconds=6)
-    assert "requesting" not in logs()
-    time.sleep(1)
-    tap("CONTINUE READING")
-    wait("section reader")
-    shot("offline")
-    verify_reader()
-    assert "impression" not in logs()
-    print("PASS offline home and reader",logs(),flush=True)
-    adb("shell","cmd","connectivity","airplane-mode","disable")
-    adb("shell","svc","wifi","enable")
-    adb("shell","svc","data","enable")
-    time.sleep(10)
-    assert "requesting" not in logs(),logs()
-    adb("shell","input","keyevent","KEYCODE_BACK")
-    wait("banner impression",seconds=40)
-    print("PASS reconnection without interrupting reading",flush=True)
     start("--ez","qa_no_fill","true")
     if "app_open impression" in wait("app_open impression","section home"):dismiss("section home")
     wait("section home")

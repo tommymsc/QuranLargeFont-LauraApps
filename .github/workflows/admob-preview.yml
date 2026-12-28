@@ -35,6 +35,10 @@ jobs:
       - name: Android lint
         run: gradle :app:lintRelease
   demo:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [reader, ads]
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -57,9 +61,9 @@ jobs:
           disable-animations: true
           script: |
             adb install app-debug.apk
-            python3 tools/admob_smoke.py
+            python3 tools/admob_smoke.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Quran-16-QA
+          name: Quran-16-QA-${{ matrix.suite }}
           path: qa-*.png
