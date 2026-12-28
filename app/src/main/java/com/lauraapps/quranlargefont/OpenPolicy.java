@@ -19,7 +19,7 @@ final class OpenPolicy {
     static boolean returning(long now,long stopped,long previous,boolean eligible){
         return eligible && stopped>=0 && now-stopped>=AWAY_MS && spaced(now,previous);
     }
-    static boolean startup(boolean launcher,boolean known,long now,long previous){
-        return launcher && known && spaced(now,previous);
+    static boolean startup(boolean launcher,long now,long previous){
+        return launcher && spaced(now,previous);
     }
 }

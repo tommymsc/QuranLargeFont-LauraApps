@@ -1,7 +1,7 @@
 name: App Open validation
 on:
   push:
-    branches: [app-open-18]
+    branches: [ads-ready-19]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,6 @@ jobs:
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: quran-app-open-18-debug
+          name: quran-ads-ready-19-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

@@ -73,7 +73,7 @@ final class TestAds {
         if(BuildConfig.DEBUG)android.util.Log.d("QuranAds",error.toString());
         if(delay==0)return Long.MAX_VALUE;
         long deadline=now()+delay;
-        if(retry!=retryOpen)handler.postDelayed(retry,delay);
+        handler.postDelayed(retry,delay);
         return deadline;
     }
     private android.net.ConnectivityManager connectivity;
@@ -131,10 +131,8 @@ final class TestAds {
     private long lastFullscreen(){return a.prefs.getLong("openLastFull",0);}
     private void fullscreen(){a.prefs.edit().putLong("openLastFull",now()).apply();}
     boolean launchAllowed(){
-        boolean known=a.prefs.contains("sura")||a.prefs.getBoolean("openedBefore",false);
-        a.prefs.edit().putBoolean("openedBefore",true).apply();
         return OpenPolicy.startup(android.content.Intent.ACTION_MAIN.equals(a.getIntent().getAction()),
-                known,now(),lastFullscreen());
+                now(),lastFullscreen());
     }
     private long startupStart,startupDeadline;
     private final Runnable startupTimeout=()->{
@@ -240,7 +238,7 @@ final class TestAds {
         parent.post(this::loadBanner);
     }
     private void loadBanner(){
-        if(!bannerActive||bannerSlot==null||!canLoad()||showing)return;
+        if(startupPending||!bannerActive||bannerSlot==null||!canLoad()||showing)return;
         if(!(bannerSlot.getParent() instanceof ViewGroup))return;
         ViewGroup parent=(ViewGroup)bannerSlot.getParent();
         int pixels=parent.getWidth()-parent.getPaddingLeft()-parent.getPaddingRight();
@@ -284,7 +282,7 @@ final class TestAds {
         if(nativeSlot==null||nativeSlot.getChildCount()>0||nativeLoading||showing)return;
         if(nativeDeferred)return;
         if(nativeWait()>0){deferNative();return;}
-        if(!nativeVisible()||!canLoad())return;
+        if(startupPending||!nativeVisible()||!canLoad())return;
         if(nativeAd!=null&&now()-nativeLoaded<3600000L){renderNative(nativeAd);return;}
         if(nativeAd!=null){nativeAd.destroy();nativeAd=null;}
         if(now()<nativeRetry)return;
@@ -343,9 +341,9 @@ final class TestAds {
     }
     private void preload(){
         if(full!=null&&now()-fullLoaded>=3600000L)full=null;
-        if(transitions<INTERSTITIAL_TRANSITIONS-1||startupPending||showing||"reader".equals(a.screen))return;
+        if(startupPending||showing)return;
         if(!canLoad()||loading||full!=null||now()<fullRetry)return;
-        long lead=lastInterstitial+INTERSTITIAL_GAP-10000L-now();
+        long lead=lastInterstitial+INTERSTITIAL_GAP-30000L-now();
         if(lead>0){
             handler.removeCallbacks(retryFull);
             handler.postDelayed(retryFull,lead);
@@ -354,7 +352,7 @@ final class TestAds {
         loading=true;log("interstitial","requesting");
         final int epoch=consentEpoch;
         InterstitialAd.load(a,INTERSTITIAL,new AdRequest.Builder().build(),new InterstitialAdLoadCallback(){
-            @Override public void onAdLoaded(InterstitialAd ad){if(dead||epoch!=consentEpoch)return;loading=false;if(!dead){full=ad;fullLoaded=now();fullFailures=0;log("interstitial","loaded");}}
+            @Override public void onAdLoaded(InterstitialAd ad){if(dead||epoch!=consentEpoch)return;loading=false;if(!dead){full=ad;fullLoaded=now();handler.removeCallbacks(retryFull);handler.postDelayed(retryFull,3600000L);fullFailures=0;log("interstitial","loaded");}}
             @Override public void onAdFailedToLoad(LoadAdError e){
                 if(dead||epoch!=consentEpoch)return;
                 loading=false;full=null;
@@ -366,17 +364,17 @@ final class TestAds {
     void transition(Runnable action){
         transitions=Math.min(INTERSTITIAL_TRANSITIONS,transitions+1);
         if(full!=null&&now()-fullLoaded>=3600000L)full=null;
-        if(dead||!canLoad()||showing||full==null||transitions<INTERSTITIAL_TRANSITIONS||now()-lastShow<TEST_GAP||now()-lastInterstitial<INTERSTITIAL_GAP){action.run();preload();return;}
+        if(dead||!canLoad()||showing||startupPending||!a.hasWindowFocus()||full==null||transitions<INTERSTITIAL_TRANSITIONS||now()-lastShow<TEST_GAP||now()-lastInterstitial<INTERSTITIAL_GAP){action.run();preload();loadBanner();return;}
         InterstitialAd ad=full;full=null;showing=true;transitions=0;lastShow=SystemClock.elapsedRealtime();lastInterstitial=lastShow;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
-            private void finish(){if(done)return;done=true;showing=false;if(!dead&&!a.isFinishing()){action.run();preload();}}
+            private void finish(){if(done)return;done=true;showing=false;if(!dead&&!a.isFinishing()){action.run();preload();loadBanner();}}
             @Override public void onAdShowedFullScreenContent(){fullscreen();}
             @Override public void onAdImpression(){lastInterstitial=now();log("interstitial","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
             @Override public void onAdFailedToShowFullScreenContent(AdError e){log("interstitial","failed show "+e.getCode());finish();}
         });
-        try{ad.show(a);}catch(RuntimeException e){showing=false;action.run();preload();}
+        try{ad.show(a);}catch(RuntimeException e){showing=false;action.run();preload();loadBanner();}
     }
     private void preloadOpen(){
         if(startupPending || "home".equals(a.screen))requestOpen();
@@ -441,13 +439,13 @@ final class TestAds {
         AppOpenAd ad=openAd;openAd=null;showing=true;lastShow=now();transitions=0;
         ad.setFullScreenContentCallback(new FullScreenContentCallback(){
             private boolean done;
-            private void finish(){if(done)return;done=true;showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
+            private void finish(){if(done)return;done=true;showing=false;finishStartup();preloadOpen();preload();loadBanner();loadNative();}
             @Override public void onAdShowedFullScreenContent(){fullscreen();}
             @Override public void onAdImpression(){log("app_open","impression");}
             @Override public void onAdDismissedFullScreenContent(){finish();}
             @Override public void onAdFailedToShowFullScreenContent(AdError e){log("app_open","failed show "+e.getCode());finish();}
         });
-        try{ad.show(a);}catch(RuntimeException e){showing=false;finishStartup();preloadOpen();loadBanner();loadNative();}
+        try{ad.show(a);}catch(RuntimeException e){showing=false;finishStartup();preloadOpen();preload();loadBanner();loadNative();}
     }
     void startCold(Runnable done){
         startupPending=true;

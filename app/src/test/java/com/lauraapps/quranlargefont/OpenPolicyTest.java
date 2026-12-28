@@ -15,15 +15,15 @@ public class OpenPolicyTest {
         assertFalse(OpenPolicy.fresh(14400100,100));
         assertFalse(OpenPolicy.fresh(99,100));
     }
-    @Test public void launchRequiresReturningUserAndLauncher(){
-        assertFalse(OpenPolicy.startup(true,false,200000,0));
-        assertFalse(OpenPolicy.startup(false,true,200000,0));
-        assertTrue(OpenPolicy.startup(true,true,200000,0));
+    @Test public void firstLauncherStartIsEligible(){
+        assertTrue(OpenPolicy.startup(true,100,0));
+        assertFalse(OpenPolicy.startup(false,200000,0));
+        assertTrue(OpenPolicy.startup(true,200000,0));
     }
     @Test public void fullscreenGapAppliesAcrossLaunches(){
-        assertFalse(OpenPolicy.startup(true,true,219999,100000));
-        assertTrue(OpenPolicy.startup(true,true,220000,100000));
-        assertTrue(OpenPolicy.startup(true,true,100,300000)); // clock reset at reboot
+        assertFalse(OpenPolicy.startup(true,219999,100000));
+        assertTrue(OpenPolicy.startup(true,220000,100000));
+        assertTrue(OpenPolicy.startup(true,100,300000)); // clock reset at reboot
     }
     @Test public void genuineReturnWithReadyCacheOnly(){
         assertFalse(OpenPolicy.returning(200000,-1,0,true));
