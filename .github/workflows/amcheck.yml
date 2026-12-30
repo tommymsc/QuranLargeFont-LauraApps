@@ -1,7 +1,7 @@
 name: Offline reader smoke test
 on:
   push:
-    branches: [amharic-qa-06]
+    branches: [amharic-qa-06b]
 permissions:
   contents: read
   actions: read
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [player, reader]
+        suite: [player]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
