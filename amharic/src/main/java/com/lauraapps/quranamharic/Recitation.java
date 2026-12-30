@@ -17,6 +17,7 @@ public final class Recitation extends MediaSessionService {
     static String credit(int voice){return VOICES[voice]+" · Quran Foundation";}
     static final String CREDIT=VOICES[0]+" · "+VOICES[1]+" · Quran Foundation";
     private static Recitation live;
+    private MediaSession session;
     static long deadline;
     private final android.os.Handler clock=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pauseAtEnd=()->{
@@ -31,7 +32,6 @@ public final class Recitation extends MediaSessionService {
     }
     static final long TTL=6L*86400000;
     static final ExecutorService io=Executors.newSingleThreadExecutor();
-    private MediaSession session;
     @Override public void onCreate(){
         super.onCreate();live=this;
         ExoPlayer player=new ExoPlayer.Builder(this).setAudioAttributes(new AudioAttributes.Builder()
