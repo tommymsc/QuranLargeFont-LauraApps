@@ -17,9 +17,15 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix '.preview'
+            buildConfigField 'String', 'BANNER_ID', '"ca-app-pub-3940256099942544/9214589741"'
+            buildConfigField 'String', 'INTERSTITIAL_ID', '"ca-app-pub-3940256099942544/1033173712"'
+            buildConfigField 'String', 'APP_OPEN_ID', '"ca-app-pub-3940256099942544/9257395921"'
             manifestPlaceholders = [admobAppId: 'ca-app-pub-3940256099942544~3347511713']
         }
         release {
+            buildConfigField 'String', 'BANNER_ID', '"ca-app-pub-2506564165861733/3502133751"'
+            buildConfigField 'String', 'INTERSTITIAL_ID', '"ca-app-pub-2506564165861733/3507158130"'
+            buildConfigField 'String', 'APP_OPEN_ID', '"ca-app-pub-2506564165861733/1734911467"'
             manifestPlaceholders = [admobAppId: 'ca-app-pub-2506564165861733~7502243466']
             minifyEnabled true
             shrinkResources true

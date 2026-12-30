@@ -10,9 +10,9 @@ import com.google.android.gms.ads.interstitial.*;
 import com.google.android.gms.ads.appopen.AppOpenAd;
 
 final class TestAds {
-    private static final String BANNER=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9214589741":"ca-app-pub-2506564165861733/3502133751";
-    private static final String INTERSTITIAL=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/1033173712":"ca-app-pub-2506564165861733/3507158130";
-    private static final String APP_OPEN=BuildConfig.DEBUG?"ca-app-pub-3940256099942544/9257395921":"ca-app-pub-2506564165861733/1734911467";
+    private static final String BANNER=BuildConfig.BANNER_ID;
+    private static final String INTERSTITIAL=BuildConfig.INTERSTITIAL_ID;
+    private static final String APP_OPEN=BuildConfig.APP_OPEN_ID;
     private final MainActivity a;
     private AppOpenAd openAd;
     private boolean openLoading,foreground;
