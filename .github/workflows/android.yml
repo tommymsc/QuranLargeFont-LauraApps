@@ -2,7 +2,7 @@ name: Android debug and release
 on:
   workflow_dispatch:
   push:
-    branches: [main, release-1.5.5, release-1.6.0, release-1.6.2]
+    branches: [main, release-1.5.5, release-1.6.0, release-1.6.2, release-1.6.4]
 permissions:
   contents: read
 jobs:
@@ -35,7 +35,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - run: gradle :app:assembleDebug
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug
       - name: Prepare upload signing if configured
         id: signing
         env:
