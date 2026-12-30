@@ -1,0 +1,21 @@
+# Quran Amharic Offline 0.3.0
+
+Prototipo Android de LauraApps. Instala la variante de prueba en com.lauraapps.quranamharic.preview3. No solicita acceso a internet ni integra anuncios. Los datos de lectura solo se guardan localmente.
+
+## Compilación
+Con JDK 17, Gradle 8.13, SDK 36 y Python 3, ejecutar desde esta carpeta
+
+    python3 prepare.py
+    gradle --no-daemon assembleDebug
+
+La prueba de interfaz smoke.py requiere un emulador Android desechable con adb. Activa modo avión y usa el APK de prueba instalado desde cero.
+
+## Ediciones y atribuciones
+- Texto árabe íntegro de Tanzil Project, Uthmani 1.1. Se incluye su aviso original en src/main/assets/quran-uthmani.txt. https://tanzil.net/ y https://tanzil.net/docs/text_license
+- Traducción de los significados al amárico de Muhammad Sadiq y Muhammed al-Thani Habib, supervisada por Rowwad Translation Center. Publicada por QuranEnc.com, versión 1.1.2, amharic_sadiq. https://quranenc.com/am/browse/amharic_sadiq
+- La copia de datos procede de https://github.com/risan/quran-json/blob/fd3da701fac8a96f29d173e3914025aa4e2b68b0/data/quranenc/amharic_sadiq.json . Su SHA-256 se valida en prepare.py. Se conservan la numeración, los textos y las notas. La validación comprueba la estructura, no la precisión lingüística.
+- Antes de distribuir, revisar la edición vigente, las condiciones de https://quranenc.com/en/home/api y la interfaz con lectores nativos. Mantener créditos y metadatos, comunicar observaciones a QuranEnc y no intercalar publicidad inapropiada.
+- Tipografía árabe Amiri Quran. Licencia en src/main/assets/OFL.txt.
+
+## Comprobación manual
+Buscar 2:255, pasar entre las tres vistas, ajustar el tamaño y guardar un marcador. Verificar el retorno al versículo después de reiniciar. Revisar el texto en pantallas pequeñas con ajustes del sistema ampliados. No incluye audio ni transliteración de cada versículo.
