@@ -96,18 +96,35 @@ public final class Reader extends Activity {
     }
     TextView btn(String s,boolean on,Runnable action){
         TextView v=label(s,15,on?0xffffffff:teal,true);v.setGravity(Gravity.CENTER);v.setMinWidth(dp(48));v.setMinHeight(dp(48));
-        v.setBackground(panel(on?0xff096254:paper,14));v.setOnClickListener(x->action.run());v.setFocusable(true);return v;
+        v.setBackground(panel(on?0xff00614e:paper,14));v.setOnClickListener(x->action.run());v.setFocusable(true);return v;
+    }
+    int pale(){return night?0xff203e36:0xffe5ede6;}
+    void gap(LinearLayout b,int n){b.addView(new View(this),-1,dp(n));}
+    ImageButton icon(int type,String title,Runnable action){
+        ImageButton v=new ImageButton(this);v.setBackgroundResource(android.R.drawable.list_selector_background);
+        v.setImageDrawable(new Art(type,teal));v.setScaleType(ImageView.ScaleType.FIT_XY);
+        v.setPadding(dp(13),dp(13),dp(13),dp(13));v.setContentDescription(title);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));v.setOnClickListener(x->action.run());return v;
+    }
+    ImageButton themeIcon(){return icon(night?Art.SUN:Art.MOON,night?tr("ቀን","Light mode"):tr("ሌሊት","Dark mode"),this::nightMode);}
+    LinearLayout segment(){
+        LinearLayout row=box(true);row.setBackground(panel(pale(),16));row.setPadding(dp(3),dp(3),dp(3),dp(3));return row;
+    }
+    void tab(LinearLayout row,String title,boolean active,Runnable action){
+        TextView v=btn(title,active,action);
+        if(!active)v.setBackground(null);
+        v.setSelected(active);v.setPadding(dp(3),dp(4),dp(3),dp(4));flex(row,v);
     }
     void shell(){
         ticket++;
         ink=night?0xffeef4ed:0xff153731;muted=night?0xffadc3bc:0xff536c65;
-        bg=night?0xff0e201e:0xfff4f3eb;paper=night?0xff18332e:0xffffffff;teal=night?0xff8ce1c7:0xff096254;
-        root=box(false);root.setBackgroundColor(bg);
-        root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(12)+i.getSystemWindowInsetLeft(),dp(8)+i.getSystemWindowInsetTop(),dp(12)+i.getSystemWindowInsetRight(),dp(6)+i.getSystemWindowInsetBottom());return i;});
+        bg=night?0xff0e201e:0xfff6f6ef;paper=night?0xff142f2a:0xffffffff;teal=night?0xff8ce1c7:0xff00614e;
+        root=box(false);root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);root.setBackgroundColor(bg);
+        root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(dp(16)+i.getSystemWindowInsetLeft(),dp(5)+i.getSystemWindowInsetTop(),dp(16)+i.getSystemWindowInsetRight(),dp(6)+i.getSystemWindowInsetBottom());return i;});
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(night?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         setContentView(root);
-        list=new ListView(this);list.setDivider(null);list.setDividerHeight(dp(7));list.setVerticalScrollBarEnabled(true);
+        list=new ListView(this);list.setDivider(null);list.setDividerHeight(dp(8));list.setPadding(0,dp(10),0,dp(6));list.setClipToPadding(true);list.setVerticalScrollBarEnabled(true);
     }
     void addList(){root.addView(list,new LinearLayout.LayoutParams(-1,0,1));}
     int current(){return Math.min(starts.get(chapter)-1,starts.get(chapter-1)+Math.max(0,list.getFirstVisiblePosition()));}
@@ -118,27 +135,44 @@ public final class Reader extends Activity {
     void home(){
         reading=false;shell();
         LinearLayout top=box(true);
-        flex(top,label(tr("ቁርኣን","Quran"),25,ink,true));
-        top.addView(btn(english?"አማርኛ":"EN",false,()->{english=!english;prefs.edit().putBoolean("english",english).apply();home();}));
-        top.addView(btn(night?"☀":"☾",false,this::nightMode));top.addView(btn("ⓘ",false,this::sources));root.addView(top);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.book);logo.setBackground(panel(teal,12));logo.setClipToOutline(true);
+        top.addView(logo,dp(37),dp(37));
+        flex(top,label(tr("ቁርኣን","Quran"),24,ink,true));
+        TextView lang=btn(english?"አማርኛ":"EN",false,()->{english=!english;prefs.edit().putBoolean("english",english).apply();home();});
+        lang.setTextSize(14);lang.setBackground(null);top.addView(lang);
+        top.addView(themeIcon());top.addView(icon(Art.INFO,tr("ምንጮች","Sources"),this::sources));root.addView(top);
         int last=prefs.getInt("last",0);
-        Verse v=all.get(last);LinearLayout hero=box(false);hero.setBackground(panel(0xff084f45,22));
-        hero.setPadding(dp(12),dp(10),dp(12),dp(12));
-        hero.addView(label(prefs.contains("last")?tr("ማንበብ ይቀጥሉ","CONTINUE READING"):tr("ማንበብ ይጀምሩ","START READING"),14,0xfff5d693,true));
-        LinearLayout line=box(true);flex(line,label(names[v.s]+"   "+v.ref(),22,Color.WHITE,true));
-        line.addView(label("→",26,Color.WHITE,true));hero.addView(line);hero.setOnClickListener(x->open(last));
-        root.addView(hero,new LinearLayout.LayoutParams(-1,-2));
-        EditText input=new EditText(this);input.setSingleLine();input.setTextColor(ink);input.setTextSize(16);
-        input.setHintTextColor(muted);input.setHint(tr("ሱራ ወይም አንቀጽ ይፈልጉ  ·  2:255","Search surah, text or 2:255"));input.setText(query);input.setMinHeight(dp(54));
-        root.addView(input);
-        LinearLayout tabs=box(true);
+        Verse v=all.get(last);LinearLayout hero=box(false);
+        hero.setBackground(panel(0xff084f45,22));hero.setClipToOutline(true);
+        View scene=new View(this);scene.setBackground(new Art(Art.SKY,0));
+        FrameLayout cover=new FrameLayout(this);cover.setBackground(panel(0xff084f45,22));cover.setClipToOutline(true);
+        cover.addView(scene,-1,-1);hero.setBackground(null);hero.setClipToOutline(false);
+        hero.setPadding(dp(12),dp(12),getResources().getDisplayMetrics().widthPixels*38/100,dp(14));
+        TextView small=label(prefs.contains("last")?tr("ማንበብ ይቀጥሉ","CONTINUE READING"):tr("ማንበብ ይጀምሩ","START READING"),13,0xffffdc94,true);
+        small.setLetterSpacing(.04f);hero.addView(small);
+        TextView title=label(names[v.s],25,Color.WHITE,true);title.setTypeface(Typeface.SERIF,Typeface.BOLD);hero.addView(title);
+        LinearLayout action=box(true);TextView pos=label(tr("አንቀጽ  ","Verse  ")+v.ref()+"   →",14,0xff074436,true);
+        pos.setBackground(panel(0xffffdfa0,24));pos.setPadding(dp(13),dp(7),dp(13),dp(7));action.setPadding(dp(7),dp(5),0,0);
+        action.addView(pos);hero.addView(action);cover.addView(hero,-1,-2);cover.setOnClickListener(x->open(last));cover.setFocusable(true);
+        FrameLayout header=new FrameLayout(this);header.addView(cover,-1,-2);header.setPadding(0,dp(9),0,dp(12));root.addView(header);
+        LinearLayout search=box(true);search.setBackground(panel(paper,16));
+        EditText input=new EditText(this);input.setSingleLine();input.setTextColor(ink);input.setTextSize(16);input.setBackground(null);
+        input.setHintTextColor(muted);input.setHint(tr("ሱራ ወይም አንቀጽ ይፈልጉ  ·  2:255","Search surah, text or 2:255"));input.setText(query);input.setMinHeight(dp(52));
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.addView(icon(Art.SEARCH,tr("ፈልግ","Search"),()->{input.requestFocus();getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(input,0);}));
+        flex(search,input);
+        ImageButton clear=icon(Art.CLOSE,tr("አጽዳ","Clear"),()->input.setText(""));clear.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);search.addView(clear);
+        root.addView(search);gap(root,12);
+        LinearLayout tabs=segment();
         for(int k=0;k<2;k++){boolean saved=k==1;
-            flex(tabs,btn(saved?tr("★  ዕልባቶች","★  Saved"):tr("ሱራዎች  ·  114","Surahs  ·  114"),savedOnly==saved,()->{savedOnly=saved;homeTop=0;home();}));}
+            tab(tabs,saved?tr("ዕልባቶች","Saved"):tr("ሱራዎች  ·  114","Surahs  ·  114"),savedOnly==saved,()->{savedOnly=saved;homeTop=0;home();});}
         root.addView(tabs);addList();
+        root.addOnLayoutChangeListener((v0,l,t,r,b,ol,ot,or,ob)->header.setVisibility(b-t<dp(500)||!input.getText().toString().isEmpty()?View.GONE:View.VISIBLE));
+        header.setVisibility(query.isEmpty()?View.VISIBLE:View.GONE);
         input.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
-            public void afterTextChanged(Editable s){query=s.toString();homeTop=0;refresh();}
+            public void afterTextChanged(Editable s){query=s.toString();clear.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);header.setVisibility(query.isEmpty()&&root.getHeight()>=dp(500)?View.VISIBLE:View.GONE);homeTop=0;refresh();}
         });
         refresh();
     }
@@ -156,14 +190,16 @@ public final class Reader extends Activity {
                     public Object getItem(int i){return ids.isEmpty()?null:ids.get(i);}
                     public long getItemId(int i){return i;}
                     public View getView(int i,View old,ViewGroup parent){
-                        if(ids.isEmpty())return label(saved&&q.isEmpty()?tr("አንቀጽ ለማስቀመጥ ☆ ይጫኑ","Tap ☆ beside a verse to save it."):tr("ምንም አልተገኘም","No matches"),17,muted,false);
+                        if(ids.isEmpty())return label(saved&&q.isEmpty()?tr("አንቀጽ ለማስቀመጥ የዕልባት ምልክቱን ይጫኑ","Tap the bookmark beside a verse to save it."):tr("ምንም አልተገኘም","No matches"),17,muted,false);
                         int id=ids.get(i);LinearLayout card=box(false);card.setBackground(panel(paper,16));card.setPadding(dp(6),dp(8),dp(6),dp(8));
                         LinearLayout row=box(true);card.addView(row);
-                        if(id<0){int s=-id;row.addView(label(String.format(Locale.US,"%02d",s),15,teal,true));
-                            LinearLayout mid=box(false);mid.addView(label(names[s],17,ink,true));mid.addView(label((starts.get(s)-starts.get(s-1))+tr(" አንቀጾች"," verses"),13,muted,false));flex(row,mid);
-                            TextView ar=label(arNames[s],21,teal,false);ar.setTypeface(arabic);row.addView(ar);
+                        if(id<0){int s=-id;TextView seal=label(""+s,14,teal,true);seal.setBackground(new Art(Art.SEAL,pale()));seal.setPadding(0,0,0,0);seal.setGravity(Gravity.CENTER);
+                            row.addView(seal,dp(49),dp(49));
+                            LinearLayout mid=box(false);TextView title=label(names[s],17,ink,true);title.setPadding(dp(10),0,0,dp(2));mid.addView(title);
+                            TextView total=label((starts.get(s)-starts.get(s-1))+tr(" አንቀጾች"," verses"),13,muted,false);total.setPadding(dp(10),0,0,0);mid.addView(total);flex(row,mid);
+                            TextView ar=label(arNames[s],21,teal,false);ar.setMaxWidth(dp(112));ar.setTypeface(arabic);row.addView(ar);
                         }else{Verse v=all.get(id);row.addView(label(names[v.s]+"    "+v.ref(),15,teal,true));TextView am=label(v.am,17,ink,false);am.setMaxLines(3);card.addView(am);
-                            if(v.ar.contains(q)&&!q.isEmpty())card.addView(label(v.ar,19,ink,false));}
+                            if(!q.isEmpty()&&norm(v.ar).contains(term))card.addView(label(v.ar,19,ink,false));}
                         card.setOnClickListener(x->{homeTop=list.getFirstVisiblePosition();open(id<0?starts.get(-id-1):id);});return card;
                     }
                 });list.setSelection(homeTop);
@@ -173,29 +209,57 @@ public final class Reader extends Activity {
     void open(int id){
         reading=true;chapter=all.get(id).s;int first=starts.get(chapter-1),count=starts.get(chapter)-first;
         prefs.edit().putInt("last",id).apply();shell();
-        LinearLayout bar=box(true);bar.addView(btn("←",false,this::back));
-        flex(bar,label(names[chapter],18,ink,true));bar.addView(btn(night?"☀":"☾",false,this::nightMode));bar.addView(btn("Aa",false,this::settings));root.addView(bar);
-        LinearLayout modes=box(true);
+        LinearLayout bar=box(true);bar.addView(icon(Art.BACK,tr("ተመለስ","Back"),this::back));
+        LinearLayout name=box(false);
+        TextView heading=label(names[chapter],19,ink,true);heading.setPadding(0,0,0,0);name.addView(heading);
+        TextView progress=label("",13,muted,false);progress.setPadding(0,0,0,0);name.addView(progress);flex(bar,name);
+        bar.addView(themeIcon());TextView size=btn("Aa",false,this::settings);size.setBackground(null);size.setTextSize(18);bar.addView(size);root.addView(bar);
+        gap(root,8);LinearLayout modes=segment();
         String[] titles={tr("ሁለቱም","Both"),"አማርኛ","العربية"};
-        for(int k=0;k<3;k++){int pos=k;flex(modes,btn(titles[k],mode==k,()->{mode=pos;prefs.edit().putInt("mode",mode).apply();open(current());}));}
-        root.addView(modes);addList();
+        for(int k=0;k<3;k++){int pos=k;tab(modes,titles[k],mode==k,()->{mode=pos;prefs.edit().putInt("mode",mode).apply();open(current());});}
+        root.addView(modes);gap(root,8);
+        ProgressBar meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        meter.setMax(count);meter.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffc9a458));
+        root.addView(meter,-1,dp(5));addList();
+        list.setOnScrollListener(new AbsListView.OnScrollListener(){
+            int previous=-1;
+            public void onScrollStateChanged(AbsListView a,int state){}
+            public void onScroll(AbsListView a,int start,int visible,int total){
+                if(start==previous || total==0)return;previous=start;
+                progress.setText(tr("አንቀጽ ","Verse ")+(start+1)+" / "+count);meter.setProgress(start+1);
+            }
+        });
         list.setAdapter(new BaseAdapter(){
             public int getCount(){return count;}
             public Verse getItem(int i){return all.get(first+i);}
             public long getItemId(int i){return first+i;}
             public View getView(int i,View old,ViewGroup parent){
                 Verse v=getItem(i);LinearLayout card=box(false);card.setBackground(panel(paper,18));card.setPadding(dp(9),dp(6),dp(9),dp(15));
-                LinearLayout head=box(true);flex(head,label(v.ref(),15,teal,true));
-                TextView star=btn(pinned(v)?"★":"☆",false,()->{});
-                star.setTextSize(25);star.setContentDescription(tr("ዕልባት","Bookmark")+" "+v.ref());
-                star.setOnClickListener(x->{boolean value=!pinned(v);prefs.edit().putBoolean("b"+v.id,value).apply();star.setText(value?"★":"☆");});
+                LinearLayout head=box(true);TextView ref=label(v.ref(),14,teal,true);
+                ref.setBackground(panel(pale(),20));ref.setPadding(dp(12),dp(5),dp(12),dp(5));head.addView(ref);
+                flex(head,new View(Reader.this));
+                ImageButton star=icon(Art.SAVE,"",()->{});
+                Runnable update=()->{
+                    boolean saved=pinned(v);star.setContentDescription((saved?tr("ዕልባት አስወግድ","Remove bookmark"):tr("ዕልባት","Bookmark"))+" "+v.ref());
+                    star.setImageDrawable(new Art(saved?Art.SAVED:Art.SAVE,saved?0xffc09541:teal));
+                };
+                update.run();star.setOnClickListener(x->{prefs.edit().putBoolean("b"+v.id,!pinned(v)).apply();update.run();});
                 head.addView(star);card.addView(head);
                 if(mode!=1){
                     TextView a=label(v.ar,29+scale,ink,false);a.setTypeface(arabic);a.setTextDirection(View.TEXT_DIRECTION_RTL);a.setGravity(Gravity.RIGHT);a.setLineSpacing(dp(6),1.1f);a.setTextIsSelectable(true);card.addView(a,-1,-2);
                 }
                 if(mode!=2){
+                    if(mode==0){
+                        gap(card,8);View rule=new View(Reader.this);rule.setBackgroundColor(night?0xff4b5946:0xffe6dab9);
+                        card.addView(rule,-1,dp(1));gap(card,8);
+                    }
                     TextView am=label(v.am,20+scale,ink,false);am.setTextDirection(View.TEXT_DIRECTION_LTR);am.setLineSpacing(dp(5),1.16f);am.setTextIsSelectable(true);card.addView(am,-1,-2);
-                    if(!v.note.isEmpty())card.addView(btn(tr("ማብራሪያ","Footnote"),false,()->dialog(v.ref(),v.note)));
+                    if(!v.note.isEmpty()){
+                        TextView note=label(v.note,17,ink,false);note.setVisibility(View.GONE);note.setLineSpacing(dp(4),1.15f);
+                        TextView show=btn("",false,()->{});String caption=tr("ማብራሪያ","Footnote");show.setText(caption+"  ＋");
+                        show.setOnClickListener(x->{boolean expand=note.getVisibility()!=View.VISIBLE;note.setVisibility(expand?View.VISIBLE:View.GONE);show.setText(caption+(expand?"  −":"  ＋"));});
+                        card.addView(show);card.addView(note);
+                    }
                 }
                 if(i==count-1 && v.s<114)card.addView(btn(names[v.s+1]+"  →",true,()->open(first+count)),-1,-2);
                 return card;
@@ -205,9 +269,12 @@ public final class Reader extends Activity {
     }
     void settings(){
         int[] sizes={-3,0,4,8,13};
-        new AlertDialog.Builder(this).setTitle(tr("የፊደል መጠን","Text size"))
-            .setItems(new String[]{"17  /  26","20  /  29","24  /  33","28  /  37","33  /  42"},(d,i)->{
-                scale=sizes[i];prefs.edit().putInt("scale",scale).apply();open(current());
+        int index=0;for(int k=0;k<sizes.length;k++)if(scale==sizes[k])index=k;
+        String[] labels=english?new String[]{"Small","Standard","Large","Extra large","Largest"}:new String[]{"ትንሽ","መደበኛ","ትልቅ","በጣም ትልቅ","ከፍተኛ"};
+        new AlertDialog.Builder(this,night?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(tr("የፊደል መጠን","Text size"))
+            .setSingleChoiceItems(labels,index,(d,i)->{
+                scale=sizes[i];prefs.edit().putInt("scale",scale).apply();d.dismiss();open(current());
             }).show();
     }
     void dialog(String title,String text){
