@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' version '8.13.2' }
+android {
+ namespace 'com.lauraapps.quranamharic'
+ compileSdk 36
+ defaultConfig {
+   applicationId 'com.lauraapps.quranamharic'
+   minSdk 24
+   targetSdk 36
+   versionCode 1
+   versionName '0.1.0'
+ }
+ buildTypes { debug { applicationIdSuffix '.preview' } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

@@ -1,0 +1,30 @@
+name: Amharic offline reader preview
+on:
+  push:
+    branches: [amharic-preview-01]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: |
+          python3 tools/prepare_content.py
+          mkdir -p amharic/src/main/assets
+          cp app/src/main/assets/{metadata.json,quran-uthmani.txt,fonts/AmiriQuran.ttf,fonts/OFL.txt} amharic/src/main/assets/
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/risan/quran-json/fd3da701fac8a96f29d173e3914025aa4e2b68b0/data/quranenc/amharic_sadiq.json -o amharic/translation.json
+          python3 amharic/prepare.py
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+          gradle -p amharic --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Amharic-01
+          path: amharic/build/outputs/apk/debug/*.apk
