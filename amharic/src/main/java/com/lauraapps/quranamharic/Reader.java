@@ -144,9 +144,13 @@ public final class Reader extends Activity {
         int last=prefs.getInt("last",0);
         Verse v=all.get(last);LinearLayout hero=box(false);
         hero.setBackground(panel(0xff084f45,22));hero.setClipToOutline(true);
-        View scene=new View(this);scene.setBackground(new Art(Art.SKY,0));
-        FrameLayout cover=new FrameLayout(this);cover.setBackground(panel(0xff084f45,22));cover.setClipToOutline(true);
-        cover.addView(scene,-1,-1);hero.setBackground(null);hero.setClipToOutline(false);
+        Art scene=new Art(Art.SKY,0);
+        FrameLayout cover=new FrameLayout(this){
+            @Override protected void dispatchDraw(android.graphics.Canvas c){
+                scene.setBounds(0,0,getWidth(),getHeight());scene.draw(c);super.dispatchDraw(c);
+            }
+        };cover.setBackground(panel(0xff084f45,22));cover.setClipToOutline(true);
+        hero.setBackground(null);hero.setClipToOutline(false);
         hero.setPadding(dp(12),dp(12),getResources().getDisplayMetrics().widthPixels*38/100,dp(14));
         TextView small=label(prefs.contains("last")?tr("ማንበብ ይቀጥሉ","CONTINUE READING"):tr("ማንበብ ይጀምሩ","START READING"),13,0xffffdc94,true);
         small.setLetterSpacing(.04f);hero.addView(small);
