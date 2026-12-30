@@ -1,0 +1,16 @@
+name: Validate Amharic source
+on:
+  push:
+    branches: [amharic-source-v1]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/prepare_content.py && python3 amharic/import_am.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-amharic
+          path: am-output/
