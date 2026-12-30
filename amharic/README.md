@@ -1,6 +1,6 @@
-# Quran Amharic Offline 0.6.0
+# Quran Amharic Offline 0.7.0
 
-Prototipo Android de LauraApps. Instala la variante de prueba en com.lauraapps.quranamharic.preview6. El texto funciona sin internet. El audio en línea usa EveryAyah. No integra anuncios. Los datos de lectura solo se guardan localmente.
+Prototipo Android de LauraApps. Instala la variante de prueba en com.lauraapps.quranamharic.preview7. El texto funciona sin internet. El audio en línea usa EveryAyah. La versión de prueba solo usa anuncios de demostración opcionales desde Información. Los datos de lectura solo se guardan localmente.
 
 ## Compilación
 Con JDK 17, Gradle 8.13, SDK 36 y Python 3, ejecutar desde esta carpeta
@@ -30,3 +30,7 @@ El reproductor Media3 requiere declarar mediaPlayback en Play antes de publicar.
 
 ## Fase E
 Dos voces acreditadas a Quran Foundation, Alafasy y Mahmoud Khalil Al-Husary (https://everyayah.com/data/Husary_128kbps/). Los archivos se agrupan por voz y sura. El gestor permite reproducción local de los versículos disponibles, completar la sura o eliminar la descarga. La fecha es el primer vencimiento del grupo. El temporizador pausa la sesión de reproducción. La compilación de prueba utiliza R8 y reducción de recursos.
+
+## Fase F
+En la variante debug, abrir Información → Test ads → Enable para usar exclusivamente los identificadores de Google de demostración. En release, UMP controla la autorización de solicitudes con las unidades de Quran Amharic Offline. La pantalla inicial y los favoritos admiten un banner adaptable. App Open solo al volver al menú tras al menos 60 segundos, con anuncio listo. Intersticial en cambios de sección, mínimo dos cambios, 45 segundos desde arranque, 75 segundos de separación y máximo tres por actividad. El lector, la reproducción y la búsqueda no admiten anuncios.
+Antes de publicar, verificar mensajes regionales y consentimiento UMP, política pública y seguridad de datos, declaración de anuncios y servicio de reproducción, firma y revisión de idiomas y de contenido. Vincular a la tienda cuando esté disponible.

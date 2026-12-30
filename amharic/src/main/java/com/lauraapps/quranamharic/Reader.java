@@ -15,6 +15,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class Reader extends Activity {
+    Ads ads;
     SharedPreferences prefs;
     Typeface arabic;
     LinearLayout root;
@@ -70,7 +71,7 @@ public final class Reader extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);connectAudio();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        prefs=getSharedPreferences("reader",0);voice=prefs.getInt("voice",0);
+        prefs=getSharedPreferences("reader",0);voice=prefs.getInt("voice",0);ads=new Ads(this);
         english=prefs.getBoolean("english",false);
         night=prefs.getBoolean("night",false);arSize=prefs.getInt("arSize",29);amSize=prefs.getInt("amSize",20);
         wide=prefs.getBoolean("wide",false);focus=prefs.getBoolean("focus",false);awake=prefs.getBoolean("awake",false);mode=prefs.getInt("mode",0);
@@ -118,6 +119,7 @@ public final class Reader extends Activity {
         v.setSelected(active);v.setPadding(dp(3),dp(4),dp(3),dp(4));flex(row,v);
     }
     void shell(){
+        ads.detach();
         ticket++;
         ink=night?0xffeef4ed:0xff153731;muted=night?0xffadc3bc:0xff536c65;
         bg=night?0xff0e201e:0xfff6f6ef;paper=night?0xff142f2a:0xffffffff;teal=night?0xff8ce1c7:0xff00614e;
@@ -149,7 +151,7 @@ public final class Reader extends Activity {
         flex(top,label(tr("ቁርኣን","Quran"),24,ink,true));
         TextView lang=btn(english?"አማርኛ":"EN",false,()->{english=!english;prefs.edit().putBoolean("english",english).apply();home();});
         lang.setTextSize(14);lang.setBackground(null);top.addView(lang);
-        top.addView(themeIcon());top.addView(icon(Art.INFO,tr("ምንጮች","Sources"),this::sources));root.addView(top);
+        top.addView(themeIcon());top.addView(icon(Art.INFO,tr("ምንጮች","Sources"),this::about));root.addView(top);
         homePlayer=btn("",true,()->{if(active()>=0)open(active());});homePlayer.setVisibility(View.GONE);root.addView(homePlayer);
         syncAudio();
         int last=prefs.getInt("last",0);
@@ -187,21 +189,21 @@ public final class Reader extends Activity {
         root.addView(search);gap(root,12);
         LinearLayout tabs=segment();
         for(int k=0;k<2;k++){boolean saved=k==1;
-            tab(tabs,saved?tr("ዕልባቶች","Saved"):tr("ሱራዎች  ·  114","Surahs  ·  114"),savedOnly==saved,()->{savedOnly=saved;homeTop=0;home();});}
-        tab(tabs,tr("ዛሬ","Today"),false,this::today);
+            tab(tabs,saved?tr("ዕልባቶች","Saved"):tr("ሱራዎች  ·  114","Surahs  ·  114"),savedOnly==saved,()->{if(savedOnly!=saved)ads.transition(()->{savedOnly=saved;homeTop=0;home();});});}
+        tab(tabs,tr("ዛሬ","Today"),false,()->ads.transition(this::today));
         root.addView(tabs);
         if(savedOnly){
             LinearLayout filters=box(true);String[] labels=folders();
             for(int j=0;j<labels.length;j++){int idx=j;tab(filters,labels[j],j==group,()->{group=idx;homeTop=0;home();});}
             root.addView(filters);
         }
-        addList();
+        addList();ads.home();
         root.addOnLayoutChangeListener((v0,l,t,r,b,ol,ot,or,ob)->{int vis=b-t<dp(540)||input.length()!=0?View.GONE:View.VISIBLE;header.setVisibility(vis);shortcuts.setVisibility(vis);});
         header.setVisibility(query.isEmpty()?View.VISIBLE:View.GONE);shortcuts.setVisibility(header.getVisibility());
         input.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
-            public void afterTextChanged(Editable s){query=s.toString();clear.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);header.setVisibility(query.isEmpty()&&root.getHeight()>=dp(540)?View.VISIBLE:View.GONE);shortcuts.setVisibility(header.getVisibility());homeTop=0;refresh();}
+            public void afterTextChanged(Editable s){query=s.toString();clear.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);header.setVisibility(query.isEmpty()&&root.getHeight()>=dp(540)?View.VISIBLE:View.GONE);shortcuts.setVisibility(header.getVisibility());homeTop=0;refresh();ads.wake();}
         });
         refresh();
     }
@@ -272,7 +274,7 @@ public final class Reader extends Activity {
             homePlayer.setVisibility(id<0?View.GONE:View.VISIBLE);
             if(id>=0)homePlayer.setText("▶   "+names[all.get(id).s]+"  "+all.get(id).ref()+"   ·   "+Recitation.SHORT[voice]);
         }
-        if(!reading||audioStatus==null)return;
+        if(!reading){ads.wake();return;}if(audioStatus==null)return;
         updateProgress();
         if(change||id<0)for(int i=0;i<list.getChildCount();i++){
             View child=list.getChildAt(i);child.setBackground(panel(Objects.equals(child.getTag(),id)?pale():paper,18));
@@ -563,6 +565,11 @@ public final class Reader extends Activity {
         body.setLinkTextColor(teal);Linkify.addLinks(body,Linkify.WEB_URLS);sc.addView(body);
         new AlertDialog.Builder(this).setTitle(title).setView(sc).setPositiveButton(android.R.string.ok,null).show();
     }
+    void about(){
+        popup().setTitle("Quran Amharic Offline").setItems(new String[]{tr("ምንጮች","Sources"),tr("ግላዊነት","Privacy"),BuildConfig.DEBUG?tr("የሙከራ ማስታወቂያ","Test ads"):tr("የግላዊነት አማራጮች","Privacy options")},(d,i)->{
+            if(i==0)sources();else if(i==2)ads.privacy();else dialog(tr("ግላዊነት","Privacy"),tr("የንባብ ታሪክና ዕልባቶች በስልክዎ ላይ ይቀመጣሉ። ድምፅ ከEveryAyah ይመጣል። ለማስታወቂያ Google AdMob እንጠቀማለን።","Reading progress, bookmarks and reminders stay on this device. Audio requests go to EveryAyah and identify the requested reciter and verse. Downloads are private and available for up to six days. Google AdMob may process IP address, device identifiers, diagnostics and interactions. The app does not send your reading history to target ads. Use Privacy options here where available. Clear app data in Android to erase local records.")+"\n\nhttps://policies.google.com/privacy\nhttps://quran.foundation");
+        }).show();
+    }
     void sources(){
         try{
             String s=file("quran-uthmani.txt");
@@ -686,9 +693,10 @@ public final class Reader extends Activity {
     @Override public void onSaveInstanceState(Bundle b){
         remember();b.putBoolean("daily",daily);b.putBoolean("read",reading);b.putString("query",query);b.putBoolean("saved",savedOnly);b.putInt("top",reading?homeTop:list.getFirstVisiblePosition());super.onSaveInstanceState(b);
     }
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&ads!=null)ads.wake();}
     @Override public void onResume(){
-        super.onResume();if(loaded&&daily&&!reading)today();syncAudio();
+        super.onResume();ads.resume();if(loaded&&daily&&!reading)today();syncAudio();
     }
-    @Override public void onPause(){remember();super.onPause();}
-    @Override public void onDestroy(){if(transfer!=null)transfer.cancel(true);if(connection!=null)androidx.media3.session.MediaController.releaseFuture(connection);worker.shutdownNow();super.onDestroy();}
+    @Override public void onPause(){ads.pause();remember();super.onPause();}
+    @Override public void onDestroy(){ads.destroy();if(transfer!=null)transfer.cancel(true);if(connection!=null)androidx.media3.session.MediaController.releaseFuture(connection);worker.shutdownNow();super.onDestroy();}
 }

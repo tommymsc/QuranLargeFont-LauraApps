@@ -1,5 +1,5 @@
 import subprocess as sp,time,re,xml.etree.ElementTree as ET
-pkg='com.lauraapps.quranamharic.preview6'
+pkg='com.lauraapps.quranamharic.preview7'
 def adb(*a):return sp.check_output(['adb',*a],timeout=30)
 def go():adb('shell','am','start','-W','-n',pkg+'/com.lauraapps.quranamharic.Reader')
 def shot(name):open(name+'.png','wb').write(adb('exec-out','screencap','-p'))
@@ -15,7 +15,7 @@ def item(value,tap=False):
       adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
     continue
    for n in root.iter('node'):
-    if value in [n.get('text'),n.get('content-desc')] or (value in ['Apply','Download','Delete'] and n.get('text')==value.upper()):
+    if value in [n.get('text'),n.get('content-desc')] or (value in ['Apply','Download','Delete','Enable','Disable'] and n.get('text')==value.upper()):
      print('PASS',value,flush=True)
      if tap:
       l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
@@ -26,6 +26,30 @@ def item(value,tap=False):
  shot('failure')
  raise RuntimeError(value)
 import sys
+if "ads" in sys.argv:
+ adb("shell","cmd","connectivity","airplane-mode","disable")
+ go()
+ item("EN",True)
+ item("Sources",True)
+ item("Privacy",True)
+ time.sleep(1)
+ shot("privacy")
+ adb("shell","input","keyevent","KEYCODE_BACK")
+ item("Sources",True)
+ item("Test ads",True)
+ item("Enable",True)
+ time.sleep(6)
+ item("Saved",True)
+ time.sleep(12)
+ shot("demo")
+ logs=adb("logcat","-d","-s","ReaderAds:I").decode()
+ print(logs[-1400:],flush=True)
+ item("Surahs  ·  114",True)
+ item("Al-Faatiha",True)
+ item("1:1")
+ shot("clean")
+ print("PASS privacy, demo switch, navigation and reader")
+ sys.exit(0)
 if "reader" not in sys.argv:
  adb('shell','cmd','connectivity','airplane-mode','disable')
  adb('shell','svc','wifi','enable')

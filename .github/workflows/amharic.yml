@@ -1,7 +1,7 @@
 name: Amharic offline reader preview
 on:
   push:
-    branches: [amharic-preview-06b]
+    branches: [amharic-preview-07]
 permissions:
   contents: read
 jobs:
@@ -23,25 +23,39 @@ jobs:
           curl -fsSL --retry 3 https://raw.githubusercontent.com/risan/quran-json/fd3da701fac8a96f29d173e3914025aa4e2b68b0/data/quranenc/amharic_sadiq.json -o amharic/translation.json
           python3 amharic/prepare.py
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
-          gradle -p amharic --no-daemon assembleDebug
+          gradle -p amharic --no-daemon assembleDebug compileReleaseJavaWithJavac
       - uses: actions/upload-artifact@v4
         with:
-          name: Amharic-06
+          name: Amharic-07
           path: amharic/build/outputs/apk/debug/*.apk
+  verify:
+    needs: preview
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [reader, player, ads]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Amharic-07
+          path: apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
+          target: ${{ matrix.suite == 'ads' && 'google_apis' || 'default' }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true
           script: |
-            adb install amharic/build/outputs/apk/debug/*.apk
-            python3 amharic/smoke.py || { adb logcat -d -s AndroidRuntime:E; exit 1; }
+            adb install apk/*.apk
+            python3 amharic/smoke.py ${{ matrix.suite }} || { adb logcat -d -s AndroidRuntime:E; exit 1; }
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: OfflineProof06
+          name: OfflineProof-${{ matrix.suite }}
           path: '*.png'
