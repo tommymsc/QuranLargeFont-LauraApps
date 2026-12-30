@@ -80,7 +80,7 @@ public final class Reader extends Activity {
         worker.execute(()->{
             try{readData();runOnUiThread(()->{
                 if(isDestroyed())return;loaded=true;
-                if(b!=null && b.getBoolean("read"))resumeVerse(prefs.getInt("last",0));else home();
+                if(b!=null)daily=b.getBoolean("daily");if(b!=null && b.getBoolean("read"))resumeVerse(prefs.getInt("last",0));else if(b==null?"today".equals(getIntent().getAction()):b.getBoolean("daily"))today();else home();
             });}catch(Exception ex){runOnUiThread(()->root.addView(label("Unable to open verified text.",18,ink,false)));}
         });
     }
@@ -179,7 +179,14 @@ public final class Reader extends Activity {
         LinearLayout tabs=segment();
         for(int k=0;k<2;k++){boolean saved=k==1;
             tab(tabs,saved?tr("ዕልባቶች","Saved"):tr("ሱራዎች  ·  114","Surahs  ·  114"),savedOnly==saved,()->{savedOnly=saved;homeTop=0;home();});}
-        root.addView(tabs);addList();
+        tab(tabs,tr("ዛሬ","Today"),false,this::today);
+        root.addView(tabs);
+        if(savedOnly){
+            LinearLayout filters=box(true);String[] labels=folders();
+            for(int j=0;j<labels.length;j++){int idx=j;tab(filters,labels[j],j==group,()->{group=idx;homeTop=0;home();});}
+            root.addView(filters);
+        }
+        addList();
         root.addOnLayoutChangeListener((v0,l,t,r,b,ol,ot,or,ob)->header.setVisibility(b-t<dp(500)||!input.getText().toString().isEmpty()?View.GONE:View.VISIBLE));
         header.setVisibility(query.isEmpty()?View.VISIBLE:View.GONE);
         input.addTextChangedListener(new TextWatcher(){
@@ -191,11 +198,11 @@ public final class Reader extends Activity {
     }
     boolean pinned(Verse v){return prefs.getBoolean("b"+v.id,false);}
     void refresh(){
-        int job=++ticket;String q=query.trim();boolean saved=savedOnly;
+        int job=++ticket;String q=query.trim();boolean saved=savedOnly;int filter=group;
         worker.execute(()->{
             ArrayList<Integer> ids=new ArrayList<>();String term=norm(q);
             if(!saved)for(int i=1;i<=114;i++)if(q.isEmpty()||q.equals(""+i)||(!term.isEmpty()&&norm(names[i]+arNames[i]).contains(term)))ids.add(-i);
-            if(saved||!q.isEmpty())for(Verse v:all)if((!saved||pinned(v))&&(q.isEmpty()||v.ref().equals(q)||(!term.isEmpty()&&v.key.contains(term))))ids.add(v.id);
+            if(saved||!q.isEmpty())for(Verse v:all)if((!saved||(pinned(v)&&(filter==0||prefs.getInt("folder"+v.id,1)==filter)))&&(q.isEmpty()||v.ref().equals(q)||(!term.isEmpty()&&v.key.contains(term))))ids.add(v.id);
             runOnUiThread(()->{
                 if(ticket!=job||isDestroyed())return;
                 list.setAdapter(new BaseAdapter(){
@@ -211,7 +218,8 @@ public final class Reader extends Activity {
                             LinearLayout mid=box(false);TextView title=label(names[s],17,ink,true);title.setPadding(dp(10),0,0,dp(2));mid.addView(title);
                             TextView total=label((starts.get(s)-starts.get(s-1))+tr(" አንቀጾች"," verses"),13,muted,false);total.setPadding(dp(10),0,0,0);mid.addView(total);flex(row,mid);
                             TextView ar=label(arNames[s],21,teal,false);ar.setMaxWidth(dp(112));ar.setTypeface(arabic);row.addView(ar);
-                        }else{Verse v=all.get(id);row.addView(label(names[v.s]+"    "+v.ref(),15,teal,true));TextView am=label(v.am,17,ink,false);am.setMaxLines(3);card.addView(am);
+                        }else{Verse v=all.get(id);flex(row,label(names[v.s]+"    "+v.ref(),15,teal,true));
+                            if(saved){TextView sort=btn(folders()[prefs.getInt("folder"+v.id,1)]+" ▾",false,()->organize(v));sort.setContentDescription(tr("አደራጅ ","Organize ")+v.ref());row.addView(sort);}TextView am=label(v.am,17,ink,false);am.setMaxLines(3);card.addView(am);
                             if(!q.isEmpty()&&norm(v.ar).contains(term))card.addView(label(v.ar,19,ink,false));}
                         card.setOnClickListener(x->{homeTop=list.getFirstVisiblePosition();open(id<0?starts.get(-id-1):id);});return card;
                     }
@@ -221,7 +229,7 @@ public final class Reader extends Activity {
     }
     void open(int id){open(id,0);}
     void open(int id,int scroll){
-        reading=true;chapter=all.get(id).s;int first=starts.get(chapter-1),count=starts.get(chapter)-first;
+        recent(id);reading=true;chapter=all.get(id).s;int first=starts.get(chapter-1),count=starts.get(chapter)-first;
         prefs.edit().putInt("last",id).putInt("offset",scroll).apply();shell();root.setKeepScreenOn(awake);
         LinearLayout bar=box(true);bar.addView(icon(Art.BACK,tr("ተመለስ","Back"),this::back));
         LinearLayout name=box(false);
@@ -252,6 +260,17 @@ public final class Reader extends Activity {
                 LinearLayout head=box(true);TextView ref=label(v.ref(),14,teal,true);
                 ref.setBackground(panel(pale(),20));ref.setPadding(dp(12),dp(5),dp(12),dp(5));head.addView(ref);
                 flex(head,new View(Reader.this));
+                TextView check=btn("✓",false,()->{});check.setTextSize(20);
+                Runnable render=()->{
+                    boolean done=readSet(0).contains(""+v.id);check.setSelected(done);
+                    check.setBackground(panel(done?0xff00614e:pale(),22));check.setTextColor(done?Color.WHITE:teal);
+                    check.setContentDescription((done?tr("ምልክት አስወግድ ","Undo read "):tr("አነበብኩ ","Mark read "))+v.ref());
+                };
+                render.run();check.setOnClickListener(x->{
+                    Set<String> ids=new HashSet<>(readSet(0));boolean add=ids.add(""+v.id);if(!add)ids.remove(""+v.id);
+                    prefs.edit().putStringSet("read"+date(0),ids).apply();render.run();
+                    if(add){recent(v.id);int goal=prefs.getInt("goal",5);Toast.makeText(Reader.this,ids.size()==goal?tr("ግቡ ተሳክቷል","Daily goal reached"):ids.size()+" / "+goal,Toast.LENGTH_SHORT).show();}
+                });head.addView(check);
                 ImageButton star=icon(Art.SAVE,"",()->{});
                 Runnable update=()->{
                     boolean saved=pinned(v);star.setContentDescription((saved?tr("ዕልባት አስወግድ","Remove bookmark"):tr("ዕልባት","Bookmark"))+" "+v.ref());
@@ -341,10 +360,125 @@ public final class Reader extends Activity {
             dialog(tr("ምንጮች","Sources"),"የአማርኛ ትርጉም • በመሐመድ ሳዲቅ\nAmharic translation of the meanings • v1.1.2\nMuhammad Sadiq and Muhammed al-Thani Habib • Rowwad Translation Center\nEncyclopedia of the Noble Quran • QuranEnc.com\nhttps://quranenc.com/am/browse/amharic_sadiq\nhttps://quranenc.com/en/home/api\n\nArabic • Tanzil Project, Uthmani 1.1\nhttps://tanzil.net\n"+s.substring(s.indexOf('#'))+"\nAmiri Quran\n"+file("OFL.txt"));
         }catch(Exception ex){Toast.makeText(this,"QuranEnc.com • Tanzil.net",Toast.LENGTH_LONG).show();}
     }
-    void back(){if(reading){remember();home();}else if(!query.isEmpty()||savedOnly){query="";savedOnly=false;homeTop=0;home();}else finish();}
+    boolean daily;
+    int group;
+    String date(int delta){
+        Calendar c=Calendar.getInstance();c.add(Calendar.DATE,delta);
+        return new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US).format(c.getTime());
+    }
+    Set<String> readSet(int delta){return prefs.getStringSet("read"+date(delta),Collections.emptySet());}
+    void recent(int id){
+        ArrayList<String> ids=new ArrayList<>(Arrays.asList(prefs.getString("recent","").split(",")));
+        ids.remove("");ids.remove(""+id);ids.add(0,""+id);
+        prefs.edit().putString("recent",TextUtils.join(",",ids.subList(0,Math.min(ids.size(),30)))).apply();
+    }
+    void history(){
+        String data=prefs.getString("recent","");
+        if(data.isEmpty()){Toast.makeText(this,tr("ታሪክ የለም","No recent verses"),Toast.LENGTH_SHORT).show();return;}
+        String[] ids=data.split(","),rows=new String[ids.length];
+        for(int i=0;i<ids.length;i++){Verse v=all.get(Integer.parseInt(ids[i]));rows[i]=names[v.s]+"   "+v.ref();}
+        popup().setTitle(tr("በቅርብ የተከፈቱ","Recently opened")).setItems(rows,(d,k)->open(Integer.parseInt(ids[k])))
+            .setNegativeButton(android.R.string.cancel,null).show();
+    }
+    AlertDialog.Builder popup(){return new AlertDialog.Builder(this,night?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);}
+    String[] folders(){return new String[]{tr("ሁሉም","All"),tr("ንባብ","Reading"),tr("ማጥናት","Study"),tr("ማስታወስ","Memorize")};}
+    void organize(Verse v){
+        String[] f=folders();
+        popup().setTitle(v.ref()).setItems(Arrays.copyOfRange(f,1,4),(d,k)->{
+            prefs.edit().putInt("folder"+v.id,k+1).apply();refresh();
+        }).show();
+    }
+    void goal(){
+        String[] choices={"1","3","5","10","15","20","30","50"};
+        popup().setTitle(tr("የዕለት ግብ","Daily goal")).setItems(choices,(d,i)->{
+            prefs.edit().putInt("goal",Integer.parseInt(choices[i])).apply();today();
+        }).show();
+    }
+    void today(){
+        daily=true;reading=false;shell();
+        LinearLayout top=box(true);top.addView(icon(Art.BACK,tr("ተመለስ","Back"),this::leaveDay));
+        flex(top,label(tr("ዛሬ","Today"),24,ink,true));top.addView(btn(tr("ታሪክ","History"),false,this::history));root.addView(top);
+        ScrollView sc=new ScrollView(this);root.addView(sc,-1,-1);LinearLayout body=box(false);sc.addView(body);gap(body,10);
+        int done=readSet(0).size(),target=prefs.getInt("goal",5);
+        LinearLayout score=box(false);score.setBackground(panel(0xff084f45,20));score.setPadding(dp(9),dp(10),dp(9),dp(12));body.addView(score);
+        LinearLayout line=box(true);flex(line,label(done+" / "+target,29,Color.WHITE,true));
+        line.addView(btn(tr("የዕለት ግብ","Daily goal"),false,this::goal));score.addView(line);
+        score.addView(label(done>=target?tr("ግቡ ተሳክቷል","Daily goal reached"):tr("ያነበቡትን አንቀጽ ✓ ያድርጉ","Tap ✓ on each verse you finish"),15,0xffffe2a3,false));
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(target);bar.setProgress(Math.min(done,target));bar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffffd78b));score.addView(bar,-1,dp(10));
+        gap(body,10);
+        LinearLayout week=box(false);week.setBackground(panel(paper,16));body.addView(week);
+        LinearLayout days=box(true);int total=0,active=0;
+        for(int i=-6;i<=0;i++){
+            int n=readSet(i).size();total+=n;if(n>0)active++;
+            LinearLayout cell=box(false);if(i==0)cell.setBackground(panel(pale(),12));
+            TextView day=label(date(i).substring(8),13,muted,false),num=label(""+n,16,teal,true);
+            for(TextView t:new TextView[]{day,num}){t.setGravity(Gravity.CENTER);t.setPadding(0,dp(4),0,dp(4));cell.addView(t,-1,-2);}
+            cell.setContentDescription(date(i)+" · "+n);flex(days,cell);
+        }
+        week.addView(label(tr("7 ቀናት","Last 7 days")+"   ·   "+total+tr(" አንቀጾች"," verses")+"   ·   "+active+tr(" ቀናት"," active days"),15,ink,true));week.addView(days);gap(week,6);
+        Calendar now=Calendar.getInstance();long local=now.getTimeInMillis()+now.getTimeZone().getOffset(now.getTimeInMillis());
+        int id=(int)((local/86400000L*137)%all.size());Verse v=all.get(id);
+        gap(body,12);LinearLayout card=box(false);card.setBackground(panel(paper,18));card.setPadding(dp(6),dp(6),dp(6),dp(8));body.addView(card);
+        card.addView(label(tr("የዕለቱ አንቀጽ","Verse of the day"),15,teal,true));
+        TextView excerpt=label(v.am,18,ink,false);excerpt.setMaxLines(3);excerpt.setEllipsize(TextUtils.TruncateAt.END);excerpt.setLineSpacing(dp(4),1.1f);card.addView(excerpt);
+        card.addView(btn(names[v.s]+"   "+v.ref()+"   →",true,()->open(id)));
+        gap(body,12);
+        int minute=prefs.getInt("minute",-1);
+        body.addView(btn(tr("ማስታወሻ","Reminder")+"   ·   "+(minute<0?tr("ጠፍቷል","Off"):String.format(Locale.US,"%02d:%02d",minute/60,minute%60)),false,this::reminder));
+        gap(body,8);
+    }
+    void leaveDay(){daily=false;home();}
+    void reminder(){
+        int old=prefs.getInt("minute",-1),start=old<0?480:old;
+        TimePickerDialog time=new TimePickerDialog(this,(view,h,m)->{
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
+                prefs.edit().putInt("pendingTime",h*60+m).apply();
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},41);
+            }else setTime(h*60+m);
+        },start/60,start%60,true);
+        if(old>=0)time.setButton(DialogInterface.BUTTON_NEUTRAL,tr("አጥፋ","Turn off"),(d,i)->setTime(-1));
+        time.show();
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==41)setTime(prefs.getInt("pendingTime",-1));
+    }
+    void setTime(int value){
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(value>=0&&!nm.areNotificationsEnabled()){
+            Toast.makeText(this,tr("ማሳወቂያዎችን ይፍቀዱ","Allow notifications in Android settings"),Toast.LENGTH_LONG).show();return;
+        }
+        prefs.edit().putInt("minute",value).apply();Reminder.schedule(this);if(daily&&loaded)today();
+    }
+    public static class Reminder extends BroadcastReceiver{
+        static void schedule(Context c){
+            int value=c.getSharedPreferences("reader",0).getInt("minute",-1);
+            PendingIntent p=PendingIntent.getBroadcast(c,42,new Intent(c,Reminder.class).setAction("daily.read"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            AlarmManager manager=c.getSystemService(AlarmManager.class);manager.cancel(p);
+            if(value<0){c.getSystemService(NotificationManager.class).cancel(42);return;}
+            Calendar t=Calendar.getInstance();t.set(Calendar.HOUR_OF_DAY,value/60);t.set(Calendar.MINUTE,value%60);t.set(Calendar.SECOND,0);t.set(Calendar.MILLISECOND,0);
+            if(t.getTimeInMillis()<=System.currentTimeMillis())t.add(Calendar.DATE,1);
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,t.getTimeInMillis(),p);
+        }
+        @Override public void onReceive(Context c,Intent intent){
+            SharedPreferences p=c.getSharedPreferences("reader",0);
+            if(p.getInt("minute",-1)<0)return;
+            schedule(c);if(!"daily.read".equals(intent.getAction()))return;
+            NotificationManager nm=c.getSystemService(NotificationManager.class);if(!nm.areNotificationsEnabled())return;
+            boolean en=p.getBoolean("english",false);
+            if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel("reading",en?"Daily reading":"የዕለት ንባብ",NotificationManager.IMPORTANCE_DEFAULT));
+            Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,"reading"):new Notification.Builder(c);
+            PendingIntent tap=PendingIntent.getActivity(c,42,new Intent(c,Reader.class).setAction("today").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
+            nm.notify(42,b.setSmallIcon(R.drawable.book).setContentTitle("Quran Amharic Offline").setContentText(en?"Time for your daily reading":"የዕለት ንባብ ጊዜ").setContentIntent(tap).setAutoCancel(true).build());
+        }
+    }
+    void back(){if(reading){remember();if(daily)today();else home();}else if(daily)leaveDay();else if(!query.isEmpty()||savedOnly){query="";savedOnly=false;homeTop=0;home();}else finish();}
     @Override public void onBackPressed(){back();}
     @Override public void onSaveInstanceState(Bundle b){
-        remember();b.putBoolean("read",reading);b.putString("query",query);b.putBoolean("saved",savedOnly);b.putInt("top",reading?homeTop:list.getFirstVisiblePosition());super.onSaveInstanceState(b);
+        remember();b.putBoolean("daily",daily);b.putBoolean("read",reading);b.putString("query",query);b.putBoolean("saved",savedOnly);b.putInt("top",reading?homeTop:list.getFirstVisiblePosition());super.onSaveInstanceState(b);
+    }
+    @Override public void onResume(){
+        super.onResume();if(loaded&&daily&&!reading)today();
     }
     @Override public void onPause(){remember();super.onPause();}
     @Override public void onDestroy(){worker.shutdownNow();super.onDestroy();}
