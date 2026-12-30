@@ -202,7 +202,6 @@ public class MainActivity extends androidx.activity.ComponentActivity {
         block(button("🌐 "+tr("Language","اللغة")+" · "+languageName(),this::chooseLanguage));
         block(fontCard());
         block(label(tr("Comfortable reading • Always offline","قراءة مريحة • دون إنترنت"),15,muted));
-        if(ads!=null)ads.attachNative(root);
         block(planHero());
         block(goalCard());
         LinearLayout nav=horizontal();weighted(nav,button(tr("Juz","الأجزاء"),()->{if(ads!=null)ads.transition(this::juzPage);else juzPage();}));weighted(nav,button(tr("Bookmarks","العلامات"),()->{if(ads!=null)ads.transition(this::bookmarks);else bookmarks();}));block(nav);

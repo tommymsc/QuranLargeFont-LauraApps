@@ -10,10 +10,9 @@ public class OpenPolicyTest {
         assertEquals(deadline,OpenPolicy.requestDeadline(50,deadline,deadline+1));
         assertFalse(OpenPolicy.startup(true,100,50));
     }
-    @Test public void moreTimeOnlyForRequestsBeforeCutoff(){
-        assertEquals(8100,OpenPolicy.requestDeadline(100,4100,4099));
-        assertEquals(4100,OpenPolicy.requestDeadline(100,4100,4100));
-        assertEquals(8100,OpenPolicy.requestDeadline(100,8100,7000));
+    @Test public void fixedWindowCannotExtend(){
+        assertEquals(12100,OpenPolicy.requestDeadline(100,12100,12099));
+        assertEquals(12100,OpenPolicy.requestDeadline(100,15000,500));
         assertEquals(600,OpenPolicy.requestDeadline(100,600,101));
     }
     @Test public void neverReuseExpiredOrInvalidCache(){
@@ -34,9 +33,9 @@ public class OpenPolicyTest {
     @Test public void genuineReturnWithReadyCacheOnly(){
         assertFalse(OpenPolicy.returning(200000,-1,0,true));
         assertFalse(OpenPolicy.returning(200000,100000,0,false));
-        assertFalse(OpenPolicy.returning(200000,140001,0,true));
-        assertTrue(OpenPolicy.returning(200000,140000,0,true));
-        assertFalse(OpenPolicy.returning(200000,140000,80001,true));
-        assertTrue(OpenPolicy.returning(200000,140000,80000,true));
+        assertFalse(OpenPolicy.returning(200000,195001,0,true));
+        assertTrue(OpenPolicy.returning(200000,195000,0,true));
+        assertFalse(OpenPolicy.returning(200000,195000,80001,true));
+        assertTrue(OpenPolicy.returning(200000,195000,80000,true));
     }
 }
