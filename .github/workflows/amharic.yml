@@ -1,7 +1,7 @@
 name: Amharic offline reader preview
 on:
   push:
-    branches: [amharic-preview-05]
+    branches: [amharic-preview-05b]
 permissions:
   contents: read
 jobs:
