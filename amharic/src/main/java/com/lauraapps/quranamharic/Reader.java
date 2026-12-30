@@ -68,7 +68,7 @@ public final class Reader extends Activity {
         }
     }
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);
+        super.onCreate(b);connectAudio();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         prefs=getSharedPreferences("reader",0);
         english=prefs.getBoolean("english",false);
@@ -80,7 +80,7 @@ public final class Reader extends Activity {
         worker.execute(()->{
             try{readData();runOnUiThread(()->{
                 if(isDestroyed())return;loaded=true;
-                if(b!=null)daily=b.getBoolean("daily");if(b!=null && b.getBoolean("read"))resumeVerse(prefs.getInt("last",0));else if(b==null?"today".equals(getIntent().getAction()):b.getBoolean("daily"))today();else home();
+                if(jumpAudio&&active()>=0){syncAudio();return;}if(b!=null)daily=b.getBoolean("daily");if(b!=null && b.getBoolean("read"))resumeVerse(prefs.getInt("last",0));else if(b==null?"today".equals(getIntent().getAction()):b.getBoolean("daily"))today();else home();
             });}catch(Exception ex){runOnUiThread(()->root.addView(label("Unable to open verified text.",18,ink,false)));}
         });
     }
@@ -227,6 +227,108 @@ public final class Reader extends Activity {
             });
         });
     }
+    androidx.media3.session.MediaController audio;
+    com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController> connection;
+    TextView audioStatus,toggle,options,stop;
+    int playing=-1;
+    boolean jumpAudio;
+    Future<?> transfer;
+    void connectAudio(){
+        Context app=getApplicationContext();Recitation.io.execute(()->Recitation.sweep(app));
+        jumpAudio="audio".equals(getIntent().getAction());
+        connection=new androidx.media3.session.MediaController.Builder(this,new androidx.media3.session.SessionToken(this,new ComponentName(this,Recitation.class))).buildAsync();
+        connection.addListener(()->{
+            if(isDestroyed())return;
+            try{
+                audio=connection.get();audio.addListener(new androidx.media3.common.Player.Listener(){
+                    public void onEvents(androidx.media3.common.Player p,androidx.media3.common.Player.Events e){syncAudio();}
+                    public void onPlayerError(androidx.media3.common.PlaybackException e){
+                        android.util.Log.w("Recitation","Playback "+e.getErrorCodeName());
+                        Toast.makeText(Reader.this,tr("ድምፁ አልተገኘም","Audio unavailable. Check your connection or download again."),Toast.LENGTH_LONG).show();
+                    }
+                });syncAudio();
+            }catch(Exception e){android.util.Log.e("Recitation","Connection",e);}
+        },this::runOnUiThread);
+    }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if("audio".equals(intent.getAction())){jumpAudio=true;syncAudio();}}
+    int active(){
+        if(audio==null||audio.getCurrentMediaItem()==null||audio.getPlaybackState()==androidx.media3.common.Player.STATE_ENDED||audio.getPlayerError()!=null)return -1;
+        return Integer.parseInt(audio.getCurrentMediaItem().mediaId);
+    }
+    void syncAudio(){
+        if(!loaded||audio==null)return;
+        int id=active();boolean change=id!=playing;playing=id;
+        if(jumpAudio&&id>=0){jumpAudio=false;open(id);return;}
+        if(!reading||audioStatus==null)return;
+        if(change||id<0)for(int i=0;i<list.getChildCount();i++){
+            View child=list.getChildAt(i);child.setBackground(panel(Objects.equals(child.getTag(),id)?pale():paper,18));
+        }
+        if(change&&id>=0&&all.get(id).s==chapter)list.setSelectionFromTop(all.get(id).n-1,0);
+        boolean run=id>=0&&audio.getPlayWhenReady();
+        toggle.setText(run?"Ⅱ":"▶");toggle.setContentDescription(run?tr("አቁም","Pause audio"):tr("አጫውት","Play audio"));
+        stop.setVisibility(id<0?View.GONE:View.VISIBLE);
+        audioStatus.setText(id<0?tr("ቅራአት","Recitation"):(audio.getPlaybackState()==2?"… ":"")+all.get(id).ref()+"  ·  Alafasy");
+    }
+    void queue(int id,int end,int repeat){
+        if(audio==null){Toast.makeText(this,tr("ቆይ","Player connecting"),Toast.LENGTH_SHORT).show();return;}
+        ArrayList<androidx.media3.common.MediaItem> items=new ArrayList<>();
+        for(int k=id;k<=end;k++)for(int j=0;j<repeat;j++){
+            Verse v=all.get(k);items.add(Recitation.item(this,v,names[v.s]));
+        }
+        audio.setMediaItems(items);audio.prepare();audio.play();syncAudio();
+    }
+    void halt(){if(audio!=null){audio.pause();audio.clearMediaItems();audio.stop();syncAudio();}}
+    void controls(){
+        LinearLayout row=box(true);row.setBackground(panel(pale(),16));
+        toggle=btn("▶",true,()->{
+            if(active()<0)queue(current(),starts.get(chapter)-1,1);
+            else if(audio.getPlayWhenReady())audio.pause();else audio.play();
+        });row.addView(toggle);
+        audioStatus=btn(tr("ቅራአት","Recitation"),false,()->{if(active()>=0)open(active());else audioMenu(current());});
+        audioStatus.setBackground(null);flex(row,audioStatus);
+        stop=btn("■",false,this::halt);stop.setContentDescription(tr("አቋርጥ","Stop audio"));stop.setVisibility(View.GONE);row.addView(stop);
+        options=btn("•••",false,()->audioMenu(current()));options.setContentDescription(tr("የድምፅ አማራጮች","Audio options"));row.addView(options);
+        root.addView(row);list.post(this::syncAudio);
+    }
+    void audioMenu(int id){
+        Verse v=all.get(id);int start=starts.get(v.s-1),end=starts.get(v.s)-1;
+        boolean has=Recitation.valid(Recitation.file(this,v.s,v.n));
+        String[] items={tr("አንቀጽ አጫውት","Play verse")+"  "+v.ref(),tr("ሱራውን ከመጀመሪያ","Play whole surah"),
+            tr("ከዚህ ቀጥል","Play from here"),tr("ድገም","Repeat verse")+"  ×3",tr("ድገም","Repeat verse")+"  ×5",
+            has?tr("ድምፅ ሰርዝ","Delete verse audio"):tr("አንቀጽ አውርድ","Download verse"),
+            tr("ሱራ አውርድ","Download surah"),tr("የሱራ ድምፅ ሰርዝ","Remove surah audio")};
+        popup().setTitle(names[v.s]+"  "+v.ref()).setItems(items,(d,i)->{
+            if(i==0)queue(id,id,1);if(i==1)queue(start,end,1);if(i==2)queue(id,end,1);
+            if(i==3||i==4)queue(id,id,i==3?3:5);
+            if(i>=5)files(i==5?id:start,i==5?id:end,i==7||(i==5&&has));
+        }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+    void files(int from,int to,boolean remove){
+        String title=remove?tr("ድምፅ ይሰረዝ?","Delete audio?"):tr("ድምፅ ያውርዱ","Download audio");
+        popup().setTitle(title).setMessage(Recitation.CREDIT+"\n"+(to-from+1)+tr(" አንቀጾች"," verse(s)")+(remove?"":tr("\nለ6 ቀናት · ዋይፋይ ይመከራል","\nOffline for up to 6 days. Wi-Fi recommended.")))
+        .setNegativeButton(android.R.string.cancel,null).setPositiveButton(remove?tr("ሰርዝ","Delete"):tr("አውርድ","Download"),(x,y)->{
+            if(remove)halt();
+            ProgressDialog progress=new ProgressDialog(this);progress.setTitle(title);progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(to-from+1);
+            progress.setButton(DialogInterface.BUTTON_NEGATIVE,getString(android.R.string.cancel),(d,i)->progress.cancel());
+            progress.setOnCancelListener(d->{if(transfer!=null)transfer.cancel(true);});progress.show();
+            Context app=getApplicationContext();
+            transfer=Recitation.io.submit(()->{
+                boolean success=true;
+                try{
+                    for(int j=from;j<=to;j++){
+                        if(Thread.currentThread().isInterrupted())return;
+                        Verse v=all.get(j);
+                        if(remove){File f=Recitation.file(app,v.s,v.n);if(f.exists()&&!f.delete())throw new IOException();}
+                        else Recitation.download(app,v.s,v.n);
+                        int n=j-from+1;runOnUiThread(()->{if(progress.isShowing())progress.setProgress(n);});
+                    }
+                }catch(Exception e){success=false;android.util.Log.w("Recitation","Transfer",e);}
+                finally{Recitation.sweep(app);}
+                String msg=success?tr("ተጠናቋል","Done"):tr("ዳግም ይሞክሩ","Transfer interrupted. Retry to continue.");
+                runOnUiThread(()->{if(!isDestroyed()&&progress.isShowing()){progress.dismiss();Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}});
+            });
+        }).show();
+    }
     void open(int id){open(id,0);}
     void open(int id,int scroll){
         recent(id);reading=true;chapter=all.get(id).s;int first=starts.get(chapter-1),count=starts.get(chapter)-first;
@@ -256,10 +358,11 @@ public final class Reader extends Activity {
             public Verse getItem(int i){return all.get(first+i);}
             public long getItemId(int i){return first+i;}
             public View getView(int i,View old,ViewGroup parent){
-                Verse v=getItem(i);LinearLayout card=box(false);card.setBackground(panel(paper,18));card.setPadding(dp(9),dp(6),dp(9),dp(15));
+                Verse v=getItem(i);LinearLayout card=box(false);card.setTag(v.id);card.setBackground(panel(playing==v.id?pale():paper,18));card.setPadding(dp(9),dp(6),dp(9),dp(15));
                 LinearLayout head=box(true);TextView ref=label(v.ref(),14,teal,true);
                 ref.setBackground(panel(pale(),20));ref.setPadding(dp(12),dp(5),dp(12),dp(5));head.addView(ref);
                 flex(head,new View(Reader.this));
+                TextView play=btn("▶",false,()->audioMenu(v.id));play.setContentDescription(tr("ቅራአት ","Listen ")+v.ref());head.addView(play);
                 TextView check=btn("✓",false,()->{});check.setTextSize(20);
                 Runnable render=()->{
                     boolean done=readSet(0).contains(""+v.id);check.setSelected(done);
@@ -298,7 +401,7 @@ public final class Reader extends Activity {
                 return card;
             }
         });
-        list.setSelectionFromTop(id-first,scroll);
+        list.setSelectionFromTop(id-first,scroll);controls();
     }
     Switch option(LinearLayout parent,String title,boolean checked){
         Switch sw=new Switch(this);sw.setText(title);sw.setTextSize(16);sw.setTextColor(ink);
@@ -357,7 +460,7 @@ public final class Reader extends Activity {
     void sources(){
         try{
             String s=file("quran-uthmani.txt");
-            dialog(tr("ምንጮች","Sources"),"የአማርኛ ትርጉም • በመሐመድ ሳዲቅ\nAmharic translation of the meanings • v1.1.2\nMuhammad Sadiq and Muhammed al-Thani Habib • Rowwad Translation Center\nEncyclopedia of the Noble Quran • QuranEnc.com\nhttps://quranenc.com/am/browse/amharic_sadiq\nhttps://quranenc.com/en/home/api\n\nArabic • Tanzil Project, Uthmani 1.1\nhttps://tanzil.net\n"+s.substring(s.indexOf('#'))+"\nAmiri Quran\n"+file("OFL.txt"));
+            dialog(tr("ምንጮች","Sources"),"Audio • "+Recitation.CREDIT+"\nhttps://quran.foundation\nhttps://everyayah.com\n\nየአማርኛ ትርጉም • በመሐመድ ሳዲቅ\nAmharic translation of the meanings • v1.1.2\nMuhammad Sadiq and Muhammed al-Thani Habib • Rowwad Translation Center\nEncyclopedia of the Noble Quran • QuranEnc.com\nhttps://quranenc.com/am/browse/amharic_sadiq\nhttps://quranenc.com/en/home/api\n\nArabic • Tanzil Project, Uthmani 1.1\nhttps://tanzil.net\n"+s.substring(s.indexOf('#'))+"\nAmiri Quran\n"+file("OFL.txt"));
         }catch(Exception ex){Toast.makeText(this,"QuranEnc.com • Tanzil.net",Toast.LENGTH_LONG).show();}
     }
     boolean daily;
@@ -478,8 +581,8 @@ public final class Reader extends Activity {
         remember();b.putBoolean("daily",daily);b.putBoolean("read",reading);b.putString("query",query);b.putBoolean("saved",savedOnly);b.putInt("top",reading?homeTop:list.getFirstVisiblePosition());super.onSaveInstanceState(b);
     }
     @Override public void onResume(){
-        super.onResume();if(loaded&&daily&&!reading)today();
+        super.onResume();if(loaded&&daily&&!reading)today();syncAudio();
     }
     @Override public void onPause(){remember();super.onPause();}
-    @Override public void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    @Override public void onDestroy(){if(transfer!=null)transfer.cancel(true);if(connection!=null)androidx.media3.session.MediaController.releaseFuture(connection);worker.shutdownNow();super.onDestroy();}
 }

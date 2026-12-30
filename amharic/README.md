@@ -1,6 +1,6 @@
-# Quran Amharic Offline 0.4.0
+# Quran Amharic Offline 0.5.0
 
-Prototipo Android de LauraApps. Instala la variante de prueba en com.lauraapps.quranamharic.preview4. No solicita acceso a internet ni integra anuncios. Los datos de lectura solo se guardan localmente.
+Prototipo Android de LauraApps. Instala la variante de prueba en com.lauraapps.quranamharic.preview5. El texto funciona sin internet. El audio en línea usa EveryAyah. No integra anuncios. Los datos de lectura solo se guardan localmente.
 
 ## Compilación
 Con JDK 17, Gradle 8.13, SDK 36 y Python 3, ejecutar desde esta carpeta
@@ -22,3 +22,8 @@ Buscar 2:255, pasar entre las tres vistas, ajustar el tamaño y guardar un marca
 
 ## Lectura diaria
 La pestaña Today usa el calendario local. Cada ✓ cuenta una vez por versículo y fecha. El total semanal suma los siete días, incluido hoy. El historial contiene las últimas 30 referencias distintas abiertas o marcadas. En Saved, pulsar el nombre de la carpeta para reclasificar. Los avisos son opcionales, locales y aproximados. Android puede retrasarlos. La prueba automatizada usa un emulador desechable.
+
+## Recitación
+Mishary Rashid Alafasy • Quran Foundation • https://everyayah.com/data/Alafasy_128kbps/
+La opción de descarga almacena archivos privados durante un máximo de seis días de uso. Se revisan al abrir, tras descargar y mediante alarma. Android puede retrasar la limpieza física. No exportar ni redistribuir. https://api-docs.quran.foundation/docs/tutorials/faq/
+El reproductor Media3 requiere declarar mediaPlayback en Play antes de publicar. No incluye grabaciones en el APK.

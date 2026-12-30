@@ -1,5 +1,5 @@
 import subprocess as sp,time,re,xml.etree.ElementTree as ET
-pkg='com.lauraapps.quranamharic.preview4'
+pkg='com.lauraapps.quranamharic.preview5'
 def adb(*a):return sp.check_output(['adb',*a],timeout=30)
 def go():adb('shell','am','start','-W','-n',pkg+'/com.lauraapps.quranamharic.Reader')
 def shot(name):open(name+'.png','wb').write(adb('exec-out','screencap','-p'))
@@ -9,7 +9,7 @@ def item(value,tap=False):
    adb('shell','uiautomator','dump','/sdcard/screen.xml')
    root=ET.fromstring(adb('exec-out','cat','/sdcard/screen.xml'))
    for n in root.iter('node'):
-    if value in [n.get('text'),n.get('content-desc')] or (value=='Apply' and n.get('text')=='APPLY'):
+    if value in [n.get('text'),n.get('content-desc')] or (value in ['Apply','Download','Delete'] and n.get('text')==value.upper()):
      print('PASS',value,flush=True)
      if tap:
       l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
@@ -115,3 +115,49 @@ time.sleep(1)
 assert pkg in adb('shell','dumpsys','alarm').decode(errors='replace')
 assert 'name="minute" value="480"' in adb('shell','run-as',pkg,'cat','shared_prefs/reader.xml').decode()
 print('PASS reminder preference 08:00 and alarm registration')
+adb('shell','cmd','connectivity','airplane-mode','disable')
+adb('shell','svc','wifi','enable')
+adb('shell','am','force-stop',pkg)
+go()
+item('Al-Faatiha',True)
+item('Listen 1:1',True)
+shot('menu')
+item('Download verse',True)
+item('Download',True)
+def local():
+ return adb('shell','run-as',pkg,'ls','no_backup/recitations').decode()
+for i in range(35):
+ try:
+  if '001001.mp3' in local().split(): break
+ except Exception:pass
+ time.sleep(1)
+else:
+ print(adb('logcat','-d','-s','Recitation:W').decode()[-1800:])
+ raise RuntimeError('audio download')
+print('PASS live verse download')
+adb('shell','svc','wifi','disable')
+adb('shell','svc','data','disable')
+adb('shell','cmd','connectivity','airplane-mode','enable')
+item('Listen 1:1',True)
+item('Repeat verse  ×5',True)
+item('Pause audio')
+shot('playing')
+adb('shell','input','keyevent','KEYCODE_HOME')
+time.sleep(2)
+def checkplaying():
+ s=adb('shell','dumpsys','media_session').decode()
+ lines=[l for l in s.splitlines() if 'state=PlaybackState' in l or 'state=PLAYING' in l]
+ print(lines[:3],flush=True)
+ assert pkg in s and any('PLAYING' in l or 'state=3' in l for l in lines)
+checkplaying()
+print('PASS offline playback and background')
+adb("shell","am","start","-W","--activity-single-top","-a","audio","-n",pkg+"/com.lauraapps.quranamharic.Reader")
+item('Pause audio',True)
+item('Play audio',True)
+item('Stop audio',True)
+item('Listen 1:1',True)
+item('Delete verse audio',True)
+item('Delete',True)
+time.sleep(1)
+assert '001001.mp3' not in local()
+print('PASS audio removal')
