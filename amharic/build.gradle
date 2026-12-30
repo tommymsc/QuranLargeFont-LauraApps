@@ -6,10 +6,10 @@ android {
    applicationId 'com.lauraapps.quranamharic'
    minSdk 24
    targetSdk 36
-   versionCode 5
-   versionName '0.5.0'
+   versionCode 6
+   versionName '0.6.0'
  }
- buildTypes { debug { applicationIdSuffix '.preview5' } }
+ buildTypes { debug { applicationIdSuffix '.preview6'; minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {

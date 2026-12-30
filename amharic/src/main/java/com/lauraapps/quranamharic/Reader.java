@@ -70,7 +70,7 @@ public final class Reader extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);connectAudio();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        prefs=getSharedPreferences("reader",0);
+        prefs=getSharedPreferences("reader",0);voice=prefs.getInt("voice",0);
         english=prefs.getBoolean("english",false);
         night=prefs.getBoolean("night",false);arSize=prefs.getInt("arSize",29);amSize=prefs.getInt("amSize",20);
         wide=prefs.getBoolean("wide",false);focus=prefs.getBoolean("focus",false);awake=prefs.getBoolean("awake",false);mode=prefs.getInt("mode",0);
@@ -150,6 +150,8 @@ public final class Reader extends Activity {
         TextView lang=btn(english?"አማርኛ":"EN",false,()->{english=!english;prefs.edit().putBoolean("english",english).apply();home();});
         lang.setTextSize(14);lang.setBackground(null);top.addView(lang);
         top.addView(themeIcon());top.addView(icon(Art.INFO,tr("ምንጮች","Sources"),this::sources));root.addView(top);
+        homePlayer=btn("",true,()->{if(active()>=0)open(active());});homePlayer.setVisibility(View.GONE);root.addView(homePlayer);
+        syncAudio();
         int last=prefs.getInt("last",0);
         Verse v=all.get(last);LinearLayout hero=box(false);
         hero.setBackground(panel(0xff084f45,22));hero.setClipToOutline(true);
@@ -167,7 +169,14 @@ public final class Reader extends Activity {
         LinearLayout action=box(true);TextView pos=label(tr("አንቀጽ  ","Verse  ")+v.ref()+"   →",14,0xff074436,true);
         pos.setBackground(panel(0xffffdfa0,24));pos.setPadding(dp(13),dp(7),dp(13),dp(7));action.setPadding(dp(7),dp(5),0,0);
         action.addView(pos);hero.addView(action);cover.addView(hero,-1,-2);cover.setOnClickListener(x->resumeVerse(last));cover.setFocusable(true);
-        FrameLayout header=new FrameLayout(this);header.addView(cover,-1,-2);header.setPadding(0,dp(9),0,dp(12));root.addView(header);
+        FrameLayout header=new FrameLayout(this);header.addView(cover,-1,-2);header.setPadding(0,dp(9),0,dp(8));root.addView(header);
+        LinearLayout shortcuts=box(true);
+        TextView offline=btn(tr("↓  ውርዶች","↓  Downloads"),false,this::storage);
+        TextView hint=btn(prefs.contains("last")?tr("▶  አዳምጥ","▶  Listen"):tr("▶  ማዳመጥ ይጀምሩ","▶  Start listening"),false,()->{open(last);audioMenu(last);});
+        for(TextView x:new TextView[]{hint,offline}){x.setTextSize(14);x.setBackground(null);flex(shortcuts,x);}
+        root.addView(shortcuts);
+        header.addOnLayoutChangeListener((a,l,t,r,b,ol,ot,or,ob)->shortcuts.setVisibility(header.getVisibility()));
+        
         LinearLayout search=box(true);search.setBackground(panel(paper,16));
         EditText input=new EditText(this);input.setSingleLine();input.setTextColor(ink);input.setTextSize(16);input.setBackground(null);
         input.setHintTextColor(muted);input.setHint(tr("ሱራ ወይም አንቀጽ ይፈልጉ  ·  2:255","Search surah, text or 2:255"));input.setText(query);input.setMinHeight(dp(52));
@@ -187,12 +196,12 @@ public final class Reader extends Activity {
             root.addView(filters);
         }
         addList();
-        root.addOnLayoutChangeListener((v0,l,t,r,b,ol,ot,or,ob)->header.setVisibility(b-t<dp(500)||!input.getText().toString().isEmpty()?View.GONE:View.VISIBLE));
-        header.setVisibility(query.isEmpty()?View.VISIBLE:View.GONE);
+        root.addOnLayoutChangeListener((v0,l,t,r,b,ol,ot,or,ob)->{int vis=b-t<dp(540)||input.length()!=0?View.GONE:View.VISIBLE;header.setVisibility(vis);shortcuts.setVisibility(vis);});
+        header.setVisibility(query.isEmpty()?View.VISIBLE:View.GONE);shortcuts.setVisibility(header.getVisibility());
         input.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
-            public void afterTextChanged(Editable s){query=s.toString();clear.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);header.setVisibility(query.isEmpty()&&root.getHeight()>=dp(500)?View.VISIBLE:View.GONE);homeTop=0;refresh();}
+            public void afterTextChanged(Editable s){query=s.toString();clear.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);header.setVisibility(query.isEmpty()&&root.getHeight()>=dp(540)?View.VISIBLE:View.GONE);shortcuts.setVisibility(header.getVisibility());homeTop=0;refresh();}
         });
         refresh();
     }
@@ -259,7 +268,12 @@ public final class Reader extends Activity {
         if(!loaded||audio==null)return;
         int id=active();boolean change=id!=playing;playing=id;
         if(jumpAudio&&id>=0){jumpAudio=false;open(id);return;}
+        if(!reading&&homePlayer!=null){
+            homePlayer.setVisibility(id<0?View.GONE:View.VISIBLE);
+            if(id>=0)homePlayer.setText("▶   "+names[all.get(id).s]+"  "+all.get(id).ref()+"   ·   "+Recitation.SHORT[voice]);
+        }
         if(!reading||audioStatus==null)return;
+        updateProgress();
         if(change||id<0)for(int i=0;i<list.getChildCount();i++){
             View child=list.getChildAt(i);child.setBackground(panel(Objects.equals(child.getTag(),id)?pale():paper,18));
         }
@@ -267,19 +281,97 @@ public final class Reader extends Activity {
         boolean run=id>=0&&audio.getPlayWhenReady();
         toggle.setText(run?"Ⅱ":"▶");toggle.setContentDescription(run?tr("አቁም","Pause audio"):tr("አጫውት","Play audio"));
         stop.setVisibility(id<0?View.GONE:View.VISIBLE);
-        audioStatus.setText(id<0?tr("ቅራአት","Recitation"):(audio.getPlaybackState()==2?"… ":"")+all.get(id).ref()+"  ·  Alafasy");
+        audioStatus.setText(id<0?tr("ቅራአት","Recitation"):(audio.getPlaybackState()==2?"… ":"")+all.get(id).ref()+"  ·  "+Recitation.SHORT[voice]);
     }
-    void queue(int id,int end,int repeat){
+    void queue(int id,int end,int repeat){queue(id,end,repeat,false);}
+    void queue(int id,int end,int repeat,boolean localOnly){
         if(audio==null){Toast.makeText(this,tr("ቆይ","Player connecting"),Toast.LENGTH_SHORT).show();return;}
         ArrayList<androidx.media3.common.MediaItem> items=new ArrayList<>();
         for(int k=id;k<=end;k++)for(int j=0;j<repeat;j++){
-            Verse v=all.get(k);items.add(Recitation.item(this,v,names[v.s]));
+            Verse v=all.get(k);if(!localOnly||Recitation.valid(Recitation.file(this,voice,v.s,v.n)))items.add(Recitation.item(this,v,names[v.s],voice));
         }
-        audio.setMediaItems(items);audio.prepare();audio.play();syncAudio();
+        if(items.isEmpty())return;audio.setMediaItems(items);audio.prepare();audio.play();syncAudio();
     }
     void halt(){if(audio!=null){audio.pause();audio.clearMediaItems();audio.stop();syncAudio();}}
+    int voice;
+    TextView clockButton,elapsed,voiceButton,homePlayer;
+    SeekBar seek;
+    String sleepLabel(){long left=Recitation.deadline-SystemClock.elapsedRealtime();return left<=0?tr("ሰዓት","Sleep"):((left+59999)/60000)+tr(" ደቂቃ"," min");}
+    void sleep(){
+        int[] minutes={0,1,5,10,15,30,45,60};
+        String[] choices=new String[minutes.length];choices[0]=tr("አጥፋ","Off");
+        for(int i=1;i<minutes.length;i++)choices[i]=minutes[i]+tr(" ደቂቃ"," min");
+        popup().setTitle(tr("የእንቅልፍ ሰዓት","Sleep timer")).setItems(choices,(d,k)->{
+            Recitation.timer(minutes[k]);clockButton.setText(sleepLabel());
+        }).show();
+    }
+    void selectVoice(){
+        popup().setTitle(tr("ቃሪእ","Reciter")).setSingleChoiceItems(Recitation.VOICES,voice,(d,k)->{
+            d.dismiss();if(k==voice)return;
+            halt();voice=k;prefs.edit().putInt("voice",k).apply();
+            voiceButton.setText(Recitation.SHORT[k]+" ▾");syncAudio();
+        }).show();
+    }
+    void storage(){
+        final Context app=getApplicationContext();
+        Recitation.io.execute(()->{
+            Recitation.sweep(app);
+            File[] fs=Recitation.dir(app).listFiles();
+            Map<Integer,long[]> rows=new TreeMap<>();long used=0;
+            if(fs!=null)for(File f:fs){
+                String key=f.getName();if(!key.matches("(h_)?[0-9]{6}[.]mp3"))continue;
+                boolean second=key.startsWith("h_");int index=second?2:0;
+                int s=Integer.parseInt(key.substring(index,index+3));
+                if(s<1||s>114)continue;
+                long[] stats=rows.computeIfAbsent((second?200:0)+s,k->new long[]{0,0,Long.MAX_VALUE,999});
+                stats[0]++;stats[1]+=f.length();used+=f.length();
+                stats[2]=Math.min(stats[2],f.lastModified()+Recitation.TTL);
+                stats[3]=Math.min(stats[3],Integer.parseInt(key.substring(index+3,index+6)));
+            }
+            final long bytes=used;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                ArrayList<String> lines=new ArrayList<>();ArrayList<Integer> ids=new ArrayList<>(rows.keySet());
+                for(int id:ids){
+                    int s=id%200;long[] a=rows.get(id);
+                    lines.add(names[s]+"   ·   "+Recitation.SHORT[id/200]+"\n"+a[0]+"/"+(starts.get(s)-starts.get(s-1))+"   ·   "+android.text.format.Formatter.formatFileSize(this,a[1])+"   ·   "+tr("እስከ ","Until ")+android.text.format.DateFormat.getDateFormat(this).format(new Date(a[2])));
+                }
+                AlertDialog.Builder b=popup().setTitle(tr("ውርዶች","Downloads")+"  ·  "+android.text.format.Formatter.formatFileSize(this,bytes)).setNegativeButton(android.R.string.cancel,null);
+                if(lines.isEmpty())b.setMessage(tr("ከአንቀጹ አጠገብ ▶ ይጫኑ","Tap ▶ beside a verse to download audio for up to six days."));
+                else b.setItems(lines.toArray(new String[0]),(d,i)->{
+                    int id=ids.get(i),s=id%200,who=id/200,first=starts.get(s-1),end=starts.get(s)-1;
+                    popup().setTitle(names[s]+" · "+Recitation.SHORT[who]).setItems(new String[]{tr("የወረደውን አጫውት","Play downloaded verses"),tr("የቀረውን አውርድ","Download missing verses"),tr("ሰርዝ","Delete downloads")},(dlg,which)->{
+                        if(which==0){
+                            if(voice!=who){halt();voice=who;prefs.edit().putInt("voice",voice).apply();}
+                            int at=first+(int)rows.get(id)[3]-1;open(at);queue(at,end,1,true);
+                        }else files(first,end,which==2,who);
+                    }).show();
+                });
+                b.show();
+            });
+        });
+    }
+    String stamp(long ms){return String.format(Locale.US,"%d:%02d",ms/60000,ms/1000%60);}
+    void updateProgress(){
+        if(!reading||seek==null)return;
+        boolean visible=active()>=0;
+        ((View)seek.getParent()).setVisibility(visible?View.VISIBLE:View.GONE);
+        clockButton.setText(sleepLabel());
+        if(!visible||seek.isPressed())return;
+        long duration=Math.max(0,audio.getDuration()),pos=Math.max(0,audio.getCurrentPosition());
+        seek.setMax((int)Math.max(1,duration));seek.setProgress((int)pos);
+        elapsed.setText(stamp(pos)+" / "+stamp(duration));
+    }
     void controls(){
-        LinearLayout row=box(true);row.setBackground(panel(pale(),16));
+        LinearLayout dock=box(false);dock.setBackground(panel(pale(),18));dock.setPadding(dp(5),0,dp(5),dp(3));
+        LinearLayout timeline=box(true);seek=new SeekBar(this);seek.setContentDescription(tr("የድምፅ ጊዜ","Audio position"));seek.setProgressTintList(android.content.res.ColorStateList.valueOf(teal));seek.setThumbTintList(android.content.res.ColorStateList.valueOf(teal));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){if(active()>=0)audio.seekTo(b.getProgress());}
+            public void onProgressChanged(SeekBar b,int v,boolean user){if(user&&!b.isPressed()&&active()>=0)audio.seekTo(v);}
+        });
+        flex(timeline,seek);elapsed=label("",12,ink,false);timeline.addView(elapsed);dock.addView(timeline);
+        LinearLayout row=box(true);
         toggle=btn("▶",true,()->{
             if(active()<0)queue(current(),starts.get(chapter)-1,1);
             else if(audio.getPlayWhenReady())audio.pause();else audio.play();
@@ -287,12 +379,25 @@ public final class Reader extends Activity {
         audioStatus=btn(tr("ቅራአት","Recitation"),false,()->{if(active()>=0)open(active());else audioMenu(current());});
         audioStatus.setBackground(null);flex(row,audioStatus);
         stop=btn("■",false,this::halt);stop.setContentDescription(tr("አቋርጥ","Stop audio"));stop.setVisibility(View.GONE);row.addView(stop);
-        options=btn("•••",false,()->audioMenu(current()));options.setContentDescription(tr("የድምፅ አማራጮች","Audio options"));row.addView(options);
-        root.addView(row);list.post(this::syncAudio);
+        options=btn("•••",false,()->audioMenu(active()>=0?active():current()));options.setContentDescription(tr("የድምፅ አማራጮች","Audio options"));row.addView(options);
+        dock.addView(row);
+        LinearLayout more=box(true);
+        voiceButton=btn(Recitation.SHORT[voice]+" ▾",false,this::selectVoice);
+        voiceButton.setContentDescription(tr("ቃሪእ","Reciter"));
+        clockButton=btn(sleepLabel(),false,this::sleep);
+        clockButton.setContentDescription(tr("የእንቅልፍ ሰዓት","Sleep timer"));
+        for(TextView b:new TextView[]{voiceButton,clockButton,btn(tr("ውርዶች","Downloads"),false,this::storage)}){
+            b.setTextSize(14);b.setBackground(null);b.setPadding(0,0,0,0);flex(more,b);
+        }
+        dock.addView(more);root.addView(dock);updateProgress();list.post(this::syncAudio);
+        dock.post(new Runnable(){public void run(){
+            if(!dock.isAttachedToWindow())return;
+            if(dock.isShown()&&dock.getWindowVisibility()==View.VISIBLE)updateProgress();dock.postDelayed(this,700);
+        }});
     }
     void audioMenu(int id){
         Verse v=all.get(id);int start=starts.get(v.s-1),end=starts.get(v.s)-1;
-        boolean has=Recitation.valid(Recitation.file(this,v.s,v.n));
+        boolean has=Recitation.valid(Recitation.file(this,voice,v.s,v.n));
         String[] items={tr("አንቀጽ አጫውት","Play verse")+"  "+v.ref(),tr("ሱራውን ከመጀመሪያ","Play whole surah"),
             tr("ከዚህ ቀጥል","Play from here"),tr("ድገም","Repeat verse")+"  ×3",tr("ድገም","Repeat verse")+"  ×5",
             has?tr("ድምፅ ሰርዝ","Delete verse audio"):tr("አንቀጽ አውርድ","Download verse"),
@@ -303,9 +408,10 @@ public final class Reader extends Activity {
             if(i>=5)files(i==5?id:start,i==5?id:end,i==7||(i==5&&has));
         }).setNegativeButton(android.R.string.cancel,null).show();
     }
-    void files(int from,int to,boolean remove){
+    void files(int from,int to,boolean remove){files(from,to,remove,voice);}
+    void files(int from,int to,boolean remove,int who){
         String title=remove?tr("ድምፅ ይሰረዝ?","Delete audio?"):tr("ድምፅ ያውርዱ","Download audio");
-        popup().setTitle(title).setMessage(Recitation.CREDIT+"\n"+(to-from+1)+tr(" አንቀጾች"," verse(s)")+(remove?"":tr("\nለ6 ቀናት · ዋይፋይ ይመከራል","\nOffline for up to 6 days. Wi-Fi recommended.")))
+        popup().setTitle(title).setMessage(Recitation.credit(who)+"\n"+(to-from+1)+tr(" አንቀጾች"," verse(s)")+(remove?"":tr("\nለ6 ቀናት · ዋይፋይ ይመከራል","\nOffline for up to 6 days. Wi-Fi recommended.")))
         .setNegativeButton(android.R.string.cancel,null).setPositiveButton(remove?tr("ሰርዝ","Delete"):tr("አውርድ","Download"),(x,y)->{
             if(remove)halt();
             ProgressDialog progress=new ProgressDialog(this);progress.setTitle(title);progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(to-from+1);
@@ -318,8 +424,8 @@ public final class Reader extends Activity {
                     for(int j=from;j<=to;j++){
                         if(Thread.currentThread().isInterrupted())return;
                         Verse v=all.get(j);
-                        if(remove){File f=Recitation.file(app,v.s,v.n);if(f.exists()&&!f.delete())throw new IOException();}
-                        else Recitation.download(app,v.s,v.n);
+                        if(remove){File f=Recitation.file(app,who,v.s,v.n);if(f.exists()&&!f.delete())throw new IOException();}
+                        else Recitation.download(app,who,v.s,v.n);
                         int n=j-from+1;runOnUiThread(()->{if(progress.isShowing())progress.setProgress(n);});
                     }
                 }catch(Exception e){success=false;android.util.Log.w("Recitation","Transfer",e);}

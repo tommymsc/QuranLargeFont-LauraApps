@@ -1,7 +1,7 @@
 name: Amharic offline reader preview
 on:
   push:
-    branches: [amharic-preview-05b]
+    branches: [amharic-preview-06]
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,7 @@ jobs:
           gradle -p amharic --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Amharic-05
+          name: Amharic-06
           path: amharic/build/outputs/apk/debug/*.apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -43,5 +43,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: OfflineProof05
+          name: OfflineProof06
           path: '*.png'
