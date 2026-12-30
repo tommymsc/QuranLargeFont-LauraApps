@@ -1,0 +1,36 @@
+name: Offline reader smoke test
+on:
+  push:
+    branches: [amharic-qa-01]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Amharic-01
+          run-id: 52687013081
+          github-token: ${{ github.token }}
+          path: apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install apk/*.apk
+            python3 amharic/smoke.py || { adb logcat -d -s AndroidRuntime:E; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfflineProof
+          path: '*.png'
